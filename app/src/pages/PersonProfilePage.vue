@@ -242,7 +242,7 @@ async function cancelDeparture(emp: Employment): Promise<void> {
   await load()
 }
 
-/** 0110 (spec 7.6): HR or the manager confirms the first day; pre-start becomes active. */
+/** 0110 (spec 7.6), 0133: HR confirms the first day; pre-start becomes active. */
 async function confirmFirstDay(emp: Employment): Promise<void> {
   const ok = await dialogs.confirmAction({
     title: `${person.value?.full_name} started today?`,
@@ -595,7 +595,7 @@ onMounted(async () => {
               Transfer
             </button>
             <button
-              v-if="emp.status === 'pre_start' && emp.start_date <= todayDb() && (auth.can(emp.company_id, 'employment.edit') || emp.manager_id === auth.personId)"
+              v-if="emp.status === 'pre_start' && emp.start_date <= todayDb() && auth.can(emp.company_id, 'employment.edit')"
               class="button small-btn"
               type="button"
               :disabled="busy"

@@ -145,8 +145,10 @@ async function loadReference(): Promise<void> {
     console.error('Add employee reference load failed:', failed.message)
     throw new Error('Could not load companies and reference data.')
   }
-  // Only where this viewer may add: the RPC checks employment.edit again.
-  companies.value = (companiesRes.data ?? []).filter((c) => auth.can(c.id, 'employment.edit'))
+  // Only where this viewer may add: the RPC checks again. 0133: the Recruiter may confirm a hire.
+  companies.value = (companiesRes.data ?? []).filter(
+    (c) => auth.can(c.id, 'employment.edit') || (isHire.value && auth.can(c.id, 'candidates.review')),
+  )
   employmentTypes.value = typesRes.data ?? []
   payBases.value = basesRes.data ?? []
   people.value = (peopleRes.data ?? []).map((p) => ({ id: p.id, name: p.full_name }))

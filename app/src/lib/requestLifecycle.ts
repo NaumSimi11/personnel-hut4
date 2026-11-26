@@ -10,7 +10,6 @@ export type LifecycleRequest = { status: string; requested_by: string | null; co
 export type Viewer = { personId: string | null; can: (companyId: string, cap: string) => boolean }
 export type LifecycleActions = { hold: boolean; resume: boolean; cancel: boolean }
 
-const HOLDABLE = new Set(['submitted', 'approved'])
 const FINAL = new Set(['filled', 'cancelled', 'rejected'])
 export const DEFAULT_REVIEW_DAYS = 14
 
@@ -24,7 +23,23 @@ export function maySteer(r: LifecycleRequest, viewer: Viewer): boolean {
 
 export function lifecycleActions(r: LifecycleRequest, viewer: Viewer): LifecycleActions {
   if (!maySteer(r, viewer)) return { hold: false, resume: false, cancel: false }
-  return { hold: HOLDABLE.has(r.status), resume: r.status === 'on_hold', cancel: !FINAL.has(r.status) }
+  // D10 + HR, 26 Nov: On hold is for the job only. A request already on hold can still be resumed.
+  return { hold: false, resume: r.status === 'on_hold', cancel: !FINAL.has(r.status) }
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  submitted: 'Pending approval',
+  approved: 'Approved',
+  changes_requested: 'Changes requested',
+  rejected: 'Rejected',
+  on_hold: 'On hold',
+  cancelled: 'Cancelled',
+  filled: 'Filled',
+}
+
+/** A request's status as HR reads it ("Pending approval", not "submitted"). */
+export function requestStatusLabel(status: string): string {
+  return STATUS_LABEL[status] ?? status.replace(/_/g, ' ')
 }
 
 /** The review date `days` from `today` (YYYY-MM-DD), in UTC like the database's dates. */

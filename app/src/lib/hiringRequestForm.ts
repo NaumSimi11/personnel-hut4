@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { cleanJobTitle, jobTitleProblem } from '@/lib/jobTitle'
+import { locationName } from '@/lib/employeeLocations'
 
 /**
  * The hiring request form's fields, checked before anything is sent.
@@ -7,7 +8,6 @@ import { cleanJobTitle, jobTitleProblem } from '@/lib/jobTitle'
  * required — the database refuses a submitted request without them, with the
  * same words — and location and employment type are recorded when given.
  */
-const optionalId = z.union([z.literal(''), z.string().uuid()])
 
 export const requestFormInput = z.object({
   companyId: z.string().uuid('Choose a company.'),
@@ -24,7 +24,8 @@ export const requestFormInput = z.object({
   targetStartDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a valid start date.')]),
   departmentId: z.string().uuid('Choose the department this hire is for.'),
   hiringManagerId: z.string().uuid('Choose the hiring manager for this hire.'),
-  locationId: optionalId,
+  // HR, 26 Nov: where the position is based, typed in (Skopje, Struga, Vilnius…); optional.
+  locationName: z.union([z.literal(''), locationName]),
   employmentTypeKey: z.string().max(40),
 })
 

@@ -100,18 +100,7 @@ async function toggleOptional(status: OptionalStatus, on: boolean): Promise<void
   await saveSkip(next)
 }
 
-// 0109: pipeline templates HR keeps under Hiring → Settings.
-const templates = ref<{ id: string; name: string; skip_statuses: string[] }[]>([])
-async function loadTemplates(): Promise<void> {
-  const { data, error: err } = await supabase.from('pipeline_templates').select('id, name, skip_statuses').order('name')
-  if (err) console.error('Pipeline templates load failed:', err.message)
-  templates.value = data ?? []
-}
-function applyTemplate(id: string): void {
-  const t = templates.value.find((x) => x.id === id)
-  if (t) void saveSkip(t.skip_statuses)
-}
-
+// 0135: one pipeline for every job (HR, 26 Nov); no templates to pick from.
 async function saveSkip(next: string[]): Promise<void> {
   savingPipeline.value = true
   error.value = null
@@ -128,7 +117,6 @@ async function saveSkip(next: string[]): Promise<void> {
 watch(() => props.jobId, load)
 onMounted(() => {
   void load()
-  void loadTemplates()
 })
 </script>
 
@@ -141,10 +129,6 @@ onMounted(() => {
         <p v-else>Optional stages are fixed for this job.</p>
       </div>
       <div class="toggles">
-        <select v-if="pipelineEditable && templates.length" id="pipeline-template" :value="''" aria-label="Pipeline template" :disabled="savingPipeline" @change="applyTemplate(($event.target as HTMLSelectElement).value)">
-          <option value="">Use a template…</option>
-          <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
-        </select>
         <label v-for="c in optionalColumns" :key="c.key" class="toggle">
           <input
             :id="`pipeline-${c.key}`"

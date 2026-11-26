@@ -24,6 +24,7 @@ import {
   cancelRequest,
   holdRequest,
   lifecycleActions,
+  requestStatusLabel,
   resumeRequest,
   reviewDate,
 } from '@/lib/requestLifecycle'
@@ -179,7 +180,7 @@ async function load(): Promise<void> {
   const ownersRes = await supabase
     .from('workflow_owners')
     .select('company_id, person:people!workflow_owners_person_id_fkey(full_name)')
-    .eq('role_key', 'general_admin')
+    .eq('role_key', 'hr_owner')
   if (ownersRes.error) console.error('Workflow owners load failed:', ownersRes.error.message)
   approvers.value = Object.fromEntries(
     (ownersRes.data ?? []).map((o) => [o.company_id, { person: o.person as unknown as { full_name: string } | null }]),
@@ -458,7 +459,7 @@ onMounted(load)
                 </li>
               </ol>
             </div>
-            <span class="badge" :class="badgeClass(r.status)">{{ r.status.replace('_', ' ') }}</span>
+            <span class="badge" :class="badgeClass(r.status)">{{ requestStatusLabel(r.status) }}</span>
             <div class="row-actions">
               <button
                 class="button secondary small-btn danger-text"

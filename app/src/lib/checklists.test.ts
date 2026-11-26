@@ -56,12 +56,16 @@ describe('labels', () => {
     expect(OWNER_ROLES.map((o) => o.key)).toContain('manager')
   })
   it('names the line owners only by the roles HR keeps (18 Nov)', () => {
-    expect(OWNER_ROLES.map((o) => o.label)).toEqual(['General Administrator', 'IT', 'Hiring Manager', 'Employee', 'Finance'])
+    // 0133: HR's lines are HR's again; equipment lines are the General Administrator's (the secretary).
+    expect(OWNER_ROLES.map((o) => o.label)).toEqual(['HR', 'General Administrator', 'IT', 'Hiring Manager', 'Employee', 'Finance'])
+    expect(ownerLabel('general_admin')).toBe('General Administrator')
+    expect(ownerLabel('hr')).toBe('HR')
   })
 })
 
 describe('template lines', () => {
   it('starts a new line as an HR task before the anchor', () => {
+    expect(lineInput('offboarding').safeParse({ title: 'Return the badge', description: '', ownerRole: 'general_admin', phaseKey: 'last_day', dueOffsetDays: 0, critical: false, requiresEvidence: false }).success).toBe(true)
     expect(emptyTemplateLine('onboarding')).toMatchObject({ title: '', ownerRole: 'hr', phaseKey: 'before_start', dueOffsetDays: -1, critical: false, requiresEvidence: false })
     expect(emptyTemplateLine('offboarding').phaseKey).toBe('before_last_day')
   })

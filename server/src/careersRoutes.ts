@@ -11,6 +11,7 @@ import {
   cvExtension,
   isDuplicateApplication,
   phoneKey,
+  linkedinKey,
   isHoneypotTripped,
   isShortCode,
   publicBrief,
@@ -213,8 +214,8 @@ export async function registerCareersRoutes(app: FastifyInstance): Promise<void>
           return fail(reply, 409, 'You have already applied for this role — we have your application.')
         }
 
-        // Identity (T6): the oldest exact email match, else the oldest with the
-        // same phone; applications stay separate.
+        // Identity (T6; HR 26 Nov): the oldest exact email match, else the oldest
+        // with the same phone, else the same LinkedIn profile; applications stay separate.
         const { data: byEmail } = await db
           .from('candidates')
           .select('id')
@@ -226,10 +227,15 @@ export async function registerCareersRoutes(app: FastifyInstance): Promise<void>
         const { data: byPhone } = key
           ? await db.from('candidates').select('id').eq('phone_key', key).order('created_at').limit(1).maybeSingle()
           : { data: null }
-        const existingCandidate = byEmail ?? byPhone
-        if (byPhone) {
+        const inKey = byEmail || byPhone ? null : linkedinKey(input.linkedin)
+        const { data: byLinkedin } = inKey
+          ? await db.from('candidates').select('id').eq('linkedin_key', inKey).order('created_at').limit(1).maybeSingle()
+          : { data: null }
+        const sameElsewhere = byPhone ?? byLinkedin
+        const existingCandidate = byEmail ?? sameElsewhere
+        if (sameElsewhere) {
           // The same person through another email: still one open application per role.
-          const { data: phoneApps } = await db.from('applications').select('in_play').eq('job_id', job.id).eq('candidate_id', byPhone.id)
+          const { data: phoneApps } = await db.from('applications').select('in_play').eq('job_id', job.id).eq('candidate_id', sameElsewhere.id)
           if (isDuplicateApplication(phoneApps ?? [])) {
             return fail(reply, 409, 'You have already applied for this role — we have your application.')
           }
@@ -245,7 +251,14 @@ export async function registerCareersRoutes(app: FastifyInstance): Promise<void>
         if (!candidateId) {
           const { data: created, error: candErr } = await db
             .from('candidates')
-            .insert({ full_name: input.name, email: input.email, phone: input.phone || null, provider: 'careers', source_key: 'careers_page' })
+            .insert({
+              full_name: input.name,
+              email: input.email,
+              phone: input.phone || null,
+              linkedin_url: input.linkedin || null,
+              provider: 'careers',
+              source_key: 'careers_page',
+            })
             .select('id')
             .single()
           if (candErr || !created) {

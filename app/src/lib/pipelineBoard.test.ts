@@ -57,8 +57,13 @@ describe('stage owners (B3, decision D3: three roles only)', () => {
     expect(ownerOf('final')).toBe('Hiring Manager')
   })
 
-  it('names only Recruiter, Hiring Manager or General Administrator as an owner', () => {
+  it('names only the Recruiter or the Hiring Manager as an owner (0133: the General Administrator only follows)', () => {
     const owners = BOARD_COLUMNS.filter((c) => c.key !== 'applied').map((c) => c.owner)
-    expect(owners.every((o) => ['Recruiter', 'Hiring Manager', 'General Administrator'].includes(o))).toBe(true)
+    expect(owners.every((o) => ['Recruiter', 'Hiring Manager'].includes(o))).toBe(true)
+  })
+
+  it('gives the offer and the hire to the Recruiter', () => {
+    expect(ownerOf('offer')).toBe('Recruiter')
+    expect(ownerOf('hired')).toBe('Recruiter')
   })
 })

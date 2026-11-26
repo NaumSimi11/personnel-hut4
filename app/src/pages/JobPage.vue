@@ -853,11 +853,11 @@ onMounted(async () => {
             :readonly="!canEdit"
             placeholder="Describe the role, responsibilities, and requirements…"
           ></textarea>
-          <h3 class="sub-heading">Screening questions</h3>
+          <h3 class="sub-heading">Screening questions <small class="optional">optional</small></h3>
           <ScreeningQuestionsEditor v-model="questionsDraft" :disabled="!canEdit" />
 
-          <h3 class="sub-heading">Scorecard criteria</h3>
-          <p class="sub-hint">What every interviewer rates 1–4. Existing scorecards keep the labels they were scored against.</p>
+          <h3 class="sub-heading">Scorecard criteria <small class="optional">optional</small></h3>
+          <p class="sub-hint">What every interviewer rates 1–4; set them per role and hiring manager. Leave none and the four standard criteria are used. Existing scorecards keep the labels they were scored against.</p>
           <div class="criteria">
             <div v-for="(c, i) in criteriaDraft" :key="c.id" class="criterion-row">
               <input
@@ -880,7 +880,7 @@ onMounted(async () => {
               <button
                 class="button secondary small-btn"
                 type="button"
-                :disabled="!canEdit || criteriaDraft.length <= 1"
+                :disabled="!canEdit"
                 @click="removeCriterion(i)"
               >
                 Remove
@@ -1216,4 +1216,5 @@ textarea[readonly] { background: #fafbf9; }
 .select-app { width: 15px; height: 15px; margin: 0; flex-shrink: 0; accent-color: var(--green); }
 .sub-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 550; background: #f0f1ef; color: var(--muted); white-space: nowrap; }
 .sub-badge.amber { background: #fbf1da; color: var(--amber); }
+.optional { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 6px; }
 </style>

@@ -6,12 +6,15 @@ import { useAccessCatalog } from '@/stores/accessCatalog'
 import { useAuthStore } from '@/stores/auth'
 import { diffSets, withDependencies, withoutDependents } from '@/lib/permissions'
 import { missingRecordMessage } from '@/lib/missingRecord'
+import { everywhereLine, manageableCompanies, mayNameGeneralAdmin } from '@/lib/accessEverywhere'
+import { useDialogStore } from '@/stores/dialogs'
 import PlatformAdminPanel from '@/components/PlatformAdminPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
 const catalog = useAccessCatalog()
 const auth = useAuthStore()
+const dialogs = useDialogStore()
 
 const personId = route.params.personId as string
 const person = ref<{ full_name: string } | null>(null)
@@ -27,6 +30,13 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
+
+// 0134: the same role in every company where this viewer may manage access, at once.
+const everywhere = ref(false)
+const nameGeneralAdmin = ref(false)
+const targets = computed(() => manageableCompanies(companies.value, (id) => auth.can(id, 'access.manage')))
+const canNameGeneralAdmin = computed(() => mayNameGeneralAdmin(auth.isAdmin, presetName.value))
+const everywherePreview = computed(() => everywhereLine(targets.value, nameGeneralAdmin.value && canNameGeneralAdmin.value))
 
 const dirty = computed(
   () =>
@@ -93,7 +103,40 @@ async function loadGrant(): Promise<void> {
   loading.value = false
 }
 
+async function saveEverywhere(): Promise<void> {
+  const naming = nameGeneralAdmin.value && canNameGeneralAdmin.value
+  const ok = await dialogs.confirmAction({
+    title: `Give ${person.value?.full_name ?? 'this person'} this access in every company?`,
+    hint: everywherePreview.value,
+    confirmLabel: 'Save in all companies',
+  })
+  if (!ok) return
+  saving.value = true
+  error.value = null
+  notice.value = null
+  const preset = catalog.presets.find((p) => p.name === presetName.value)
+  const { data, error: err } = await supabase.rpc('apply_access_to_companies', {
+    p_person_id: personId,
+    p_preset_id: preset?.id ?? null,
+    p_capabilities: [...selected.value],
+    p_company_ids: targets.value.map((c) => c.id),
+    p_name_general_admin: naming,
+  })
+  saving.value = false
+  if (err) {
+    error.value = `Save failed: ${err.message}`
+    console.error('apply_access_to_companies failed:', err.message)
+    return
+  }
+  const r = data as { companies: number }
+  baseline.value = new Set(selected.value)
+  everywhere.value = false
+  notice.value = `Saved in ${r.companies} ${r.companies === 1 ? 'company' : 'companies'}${naming ? ', and named General Administrator in each' : ''}. Changes are recorded in the audit history.`
+  await loadGrant()
+}
+
 async function save(): Promise<void> {
+  if (everywhere.value) return saveEverywhere()
   saving.value = true
   error.value = null
   notice.value = null
@@ -233,10 +276,22 @@ onMounted(async () => {
             </label>
           </details>
 
+          <div v-if="targets.length > 1" class="everywhere" data-testid="access-everywhere">
+            <label class="permission-check">
+              <input v-model="everywhere" type="checkbox" :disabled="loading || saving" data-testid="access-everywhere-toggle" />
+              <span>Apply to all companies</span>
+            </label>
+            <label v-if="everywhere && canNameGeneralAdmin" class="permission-check">
+              <input v-model="nameGeneralAdmin" type="checkbox" :disabled="saving" data-testid="access-name-ga" />
+              <span>Also name them General Administrator in each company (they get the equipment lines)</span>
+            </label>
+            <p v-if="everywhere" class="hint">{{ everywherePreview }}</p>
+          </div>
+
           <div class="actions">
             <button class="button secondary" type="button" @click="router.back()">Back</button>
-            <button class="button" type="button" :disabled="!dirty || saving" @click="save">
-              {{ saving ? 'Saving…' : 'Save permissions' }}
+            <button class="button" type="button" :disabled="(!dirty && !everywhere) || saving" data-testid="access-save" @click="save">
+              {{ saving ? 'Saving…' : everywhere ? 'Save in all companies' : 'Save permissions' }}
             </button>
           </div>
         </div>
@@ -254,7 +309,7 @@ onMounted(async () => {
           <p v-else class="hint">This person has no capabilities granted here.</p>
           <div class="preview-warning">
             <p v-for="w in warnings" :key="w">{{ w }}</p>
-            <p>Other companies keep their own separate grants.</p>
+            <p>{{ everywhere ? 'Saved the same in every company listed; each can still be changed on its own later.' : 'Other companies keep their own separate grants.' }}</p>
           </div>
         </div>
       </aside>
@@ -300,6 +355,8 @@ h1 { margin-bottom: 24px; }
 }
 .permission-check input { accent-color: var(--green); width: 15px; height: 15px; }
 .permission-check small { margin-left: auto; color: #9c8051; font-size: 11px; }
+.everywhere { border: 1px solid var(--line); border-radius: 9px; margin-top: 12px; overflow: hidden; }
+.everywhere .hint { margin: 0; padding: 10px 14px; border-top: 1px solid #f1f3ee; }
 .actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 18px; }
 .preview { background: #f5f7f1; align-self: start; }
 .preview-title { font-size: 14px; margin: 12px 0; }

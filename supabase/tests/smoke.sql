@@ -2251,7 +2251,7 @@ begin
   select id into v_task from public.plan_tasks where plan_id = v_plan and asset_id = current_setting('app.smoke_asset')::uuid;
   assert v_task is not null, 'a return task for the held asset';
   assert (select title from public.plan_tasks where id = v_task) like 'Return LT-001 · Laptop%', 'named after the asset';
-  assert (select owner_role from public.plan_tasks where id = v_task) = 'it', 'owned by IT';
+  assert (select owner_role from public.plan_tasks where id = v_task) = 'general_admin', 'owned by the General Administrator (0133)';
   assert (select critical from public.plan_tasks where id = v_task), 'critical';
   assert (select due_date from public.plan_tasks where id = v_task) = current_date + 28, 'due on the last working day';
   perform public.cancel_reservation((select id from public.asset_assignments where asset_id = current_setting('app.smoke_asset')::uuid and returned_at is null));
@@ -7148,8 +7148,11 @@ begin
              and owner_id = '20000000-0000-0000-0000-000000000002') > 0,
     'the IT lines go to the company''s configured IT owner';
   assert (select count(*) from public.plan_tasks
-           where plan_id = v_plan and owner_role = 'hr' and owner_id = '20000000-0000-0000-0000-000000000001') > 0,
-    'the HR lines go to the company''s General Administrator (0121), not whoever started the plan';
+           where plan_id = v_plan and owner_role = 'hr' and owner_id = v_hr) > 0,
+    'with no HR named, the HR lines go to whoever started the plan (0133)';
+  assert (select count(*) from public.plan_tasks
+           where plan_id = v_plan and owner_role = 'general_admin' and owner_id = '20000000-0000-0000-0000-000000000001') > 0,
+    'the equipment line goes to the company''s General Administrator (0133)';
   assert not exists (select 1 from public.plan_tasks
                       where plan_id = v_plan and owner_role = 'finance' and owner_id is not null),
     'a role with nobody behind it stays unassigned rather than guessing';
@@ -9529,9 +9532,9 @@ begin
     assert exists (select 1 from public.notifications where kind = 'candidate.assigned'
                     and person_id = '20000000-0000-0000-0000-000000000005' and entity_id = '90000000-0000-0000-0000-000000000975'),
       '0097-b: bulk off, the owner is notified';
-    assert exists (select 1 from public.notifications where kind = 'application.stage'
-                    and person_id = '20000000-0000-0000-0000-000000000005' and entity_id = '90000000-0000-0000-0000-000000000975'),
-      '0126: bulk off, the owner hears the move to Hired too';
+    assert not exists (select 1 from public.notifications where kind = 'application.stage'
+                    and entity_id = '90000000-0000-0000-0000-000000000975'),
+      '0135: nobody is told of a stage change';
     assert (select count(*) from public.activity_log) > v_audit, '0097-b: bulk off, the rows are audited';
     assert (select status from public.jobs where id = '70000000-0000-0000-0000-000000000976') = 'filled',
       '0097-b: bulk off, the hire fills the job';
@@ -9673,9 +9676,8 @@ reset role;
 
 do $$
 begin
-  assert exists (select 1 from public.notifications where kind = 'candidate.offer'
-                  and person_id = '20000000-0000-0000-0000-000000000a01'
-                  and entity_id = '90000000-0000-0000-0000-000000000a01'), '0100: Hana is told at Offer';
+  assert not exists (select 1 from public.notifications where kind = 'candidate.offer'
+                  and entity_id = '90000000-0000-0000-0000-000000000a01'), '0135: the hiring manager follows the board; nobody is told at Offer';
 end $$;
 
 set app.test_uid = '00000000-0000-0000-0000-000000000a01';  -- Hana again
@@ -10036,10 +10038,12 @@ begin
     assert false, '0106: one answer only';
   exception when invalid_parameter_value then null;
   end;
+  -- 0133: the signed contract no longer blocks the hire (tried, then rolled back).
   begin
     update public.applications set stage_key = 'hired', sub_status_key = 'hired' where id = '90000000-0000-0000-0000-000000000e01';
-    assert false, '0106: no hire without the signed contract';
-  exception when invalid_parameter_value then null;
+    raise exception 'smoke-rollback' using errcode = 'P0001';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'smoke-rollback' then raise; end if;
   end;
   assert not has_function_privilege('authenticated', 'public.answer_offer_by_token(text, text, text)', 'execute'),
     '0106: only the server answers for the candidate';
@@ -10310,7 +10314,12 @@ set role authenticated;
 do $$ begin
   perform public.set_application_status(array['90000000-0000-0000-0000-000000000b11']::uuid[], 'withdrawn_screening', '');
   perform public.set_application_status(array['90000000-0000-0000-0000-000000000b12']::uuid[], 'withdrawn_offer', '');
-  perform public.set_application_status(array['90000000-0000-0000-0000-000000000b13']::uuid[], 'rejected_at_offer', '', 'salary');
+  -- 0135: "Rejected at offer" is retired; an offer is declined, never rejected.
+  begin
+    perform public.set_application_status(array['90000000-0000-0000-0000-000000000b13']::uuid[], 'rejected_at_offer', '', 'skills');
+    assert false, '0135: the retired "Rejected at offer" was accepted';
+  exception when invalid_parameter_value or raise_exception then null;
+  end;
 end $$;
 reset role;
 set app.test_uid = '';
@@ -10319,8 +10328,8 @@ do $$ begin
     '0112: withdrawn at Screening stays in Screening and leaves play';
   assert (select stage_key || '/' || in_play::text from public.applications where id = '90000000-0000-0000-0000-000000000b12') = 'offer/false',
     '0112: withdrawn at Offer stays at Offer and leaves play';
-  assert (select stage_key || '/' || in_play::text from public.applications where id = '90000000-0000-0000-0000-000000000b13') = 'offer/false',
-    '0112: rejected at Offer stays at Offer and leaves play';
+  assert (select sub_status_key || '/' || in_play::text from public.applications where id = '90000000-0000-0000-0000-000000000b13') = 'offer_made/true',
+    '0135: the refused rejection left the offer as it was';
 end $$;
 
 -- ------------------------------------------- a declined offer needs a reason (0113)
@@ -10499,19 +10508,19 @@ do $$ begin
   assert (select string_agg(pc.capability_key, ',' order by pc.capability_key)
             from public.preset_capabilities pc join public.permission_presets p on p.id = pc.preset_id
            where p.name = 'General Administrator')
-       = 'access.manage,candidates.review,candidates.view,employment.edit,integration.manage,integration.view,it.assign,it.view,jobs.approve,jobs.view,offer.approve,people.view,tasks.assign,tasks.complete,tasks.view',
-       '0120 + 0129 + 0130: General Administrator has administration, onboarding, hiring approvals and equipment';
+       = 'candidates.view,it.assign,it.view,jobs.view,people.view,tasks.assign,tasks.complete,tasks.view',
+       '0120 + 0130 + 0133: the General Administrator follows hiring and runs equipment';
 end $$;
 
 -- ------------------------------------------- every other role is cleaned out (0121)
 -- HR's 8 roles are the only ones; HR's own work goes to the General Administrator.
 do $$ begin
   assert (select string_agg(key || '=' || label, ',' order by key) from public.workflow_roles)
-       = 'general_admin=General Administrator,it_owner=IT,marketing_reviewer=Marketing',
-       '0121: workflow owners are General Administrator, IT and Marketing only';
+       = 'general_admin=General Administrator,hr_owner=HR,it_owner=IT,marketing_reviewer=Marketing',
+       '0121 + 0133: workflow owners are General Administrator, HR, IT and Marketing';
   assert not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                       where n.nspname in ('public', 'app') and p.prokind = 'f'
-                        and pg_get_functiondef(p.oid) ~ '''(hr_owner|hiring_approver|offer_approver)'''),
+                        and pg_get_functiondef(p.oid) ~ '''(hiring_approver|offer_approver)'''),
        '0121: no function still reads a removed workflow role';
   begin
     insert into public.job_team (job_id, person_id, role) values
@@ -10527,7 +10536,10 @@ declare v_plan uuid;
 begin
   select id into v_plan from public.plans where company_id = '10000000-0000-0000-0000-00000000000a' limit 1;
   assert v_plan is not null, '0121: a Company A plan to test with';
-  assert app.owner_for_role(v_plan, 'hr') = '20000000-0000-0000-0000-000000000001', '0121: the hr line goes to the General Administrator';
+  -- 0133: equipment lines are the General Administrator's; HR lines are HR's.
+  assert app.owner_for_role(v_plan, 'general_admin') = '20000000-0000-0000-0000-000000000001', '0133: the equipment line goes to the General Administrator';
+  assert app.owner_for_role(v_plan, 'hr') is not distinct from (select hr_owner_id from public.plans where id = v_plan),
+    '0133: with no HR named, the hr line goes to whoever started the checklist';
 end $$;
 
 -- An IT request that gets blocked tells the General Administrator.
@@ -10575,8 +10587,8 @@ set app.test_uid = '';
 do $$ begin
   assert exists (select 1 from public.template_tasks tt join public.task_templates t on t.id = tt.template_id
                   where t.company_id is null and t.kind = 'onboarding' and tt.key = 'buddy' and tt.archived_at is null
-                    and tt.title = 'Buddy assigned' and tt.default_owner_role = 'manager'),
-    '0124: the default onboarding checklist names a buddy, owned by the hiring manager';
+                    and tt.title = 'Buddy assigned' and tt.default_owner_role = 'hr'),
+    '0124 + 0133: the default onboarding checklist names a buddy, owned by HR';
 end $$;
 
 -- ------------------------------------------- a rejection carries its reason code (0125, T9)
@@ -10602,8 +10614,8 @@ begin
   exception when invalid_parameter_value then
     if sqlerrm <> 'Pick the reason code.' then raise; end if;
   end;
-  perform public.set_application_status(array[v_app], 'unqualified', '', 'salary');
-  assert (select reason_code from public.applications where id = v_app) = 'salary', '0125: the code is kept with the rejection';
+  perform public.set_application_status(array[v_app], 'unqualified', '', 'skills');
+  assert (select reason_code from public.applications where id = v_app) = 'skills', '0125: the code is kept with the rejection';
 end $$;
 reset role;
 set app.test_uid = '';
@@ -10624,13 +10636,9 @@ end $$;
 reset role;
 set app.test_uid = '';
 do $$ begin
-  assert (select count(*) from public.notifications where kind = 'application.stage'
-           and entity_id = '90000000-0000-0000-0000-000000000e26'
-           and person_id in ('20000000-0000-0000-0000-000000000a02', '20000000-0000-0000-0000-000000000003')) = 2,
-    '0126: the owner and the hiring manager each hear the move to Interview';
-  assert (select count(*) from public.notifications where kind = 'application.stage'
-           and entity_id = '90000000-0000-0000-0000-000000000e26') = 2,
-    '0126: a status inside the same stage tells nobody, and the mover is not told';
+  assert not exists (select 1 from public.notifications where kind = 'application.stage'
+           and entity_id = '90000000-0000-0000-0000-000000000e26'),
+    '0135: nobody is told of a stage change (the owner and the hiring manager follow the board)';
 end $$;
 
 -- ------------------------------------------- HR's audit results of 24 Nov (0128)
@@ -10702,15 +10710,17 @@ do $$ begin
     '0128: a notice is held only when there is nobody to send it to';
 end $$;
 
--- ------------------------------------------- the General Administrator can do its hiring work (0129)
+-- ------------------------------------------- the General Administrator follows hiring (0129, narrowed by 0133)
 do $$
 declare v_caps text[];
 begin
   select array_agg(pc.capability_key order by pc.capability_key) into v_caps
     from public.permission_presets p join public.preset_capabilities pc on pc.preset_id = p.id
    where p.name = 'General Administrator' and p.company_id is null;
-  assert v_caps @> array['jobs.approve', 'offer.approve', 'candidates.review', 'candidates.view', 'employment.edit', 'jobs.view', 'people.view'],
-    '0129: the General Administrator approves requests and offers, reviews candidates, edits employment: ' || v_caps::text;
+  assert v_caps @> array['candidates.view', 'jobs.view', 'people.view', 'it.view', 'it.assign'],
+    '0133: the General Administrator sees hiring and runs equipment: ' || v_caps::text;
+  assert not v_caps && array['jobs.approve', 'offer.approve', 'candidates.review', 'employment.edit', 'access.manage', 'integration.manage', 'integration.view'],
+    '0133: the General Administrator no longer approves, reviews, edits employment, or manages access and integrations: ' || v_caps::text;
   assert not exists (
     select 1 from public.preset_capabilities pc
       join public.permission_presets p on p.id = pc.preset_id and p.name = 'General Administrator' and p.company_id is null
@@ -10905,6 +10915,247 @@ do $$ begin
     assert false, '0132: an employee made a location';
   exception when insufficient_privilege then null;
   end;
+end $$;
+reset role;
+set app.test_uid = '';
+
+-- ------------------------------------------- the General Administrator is the secretary (0133)
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-000000000c31', 'gala@a.test'), ('00000000-0000-0000-0000-000000000c32', 'remi@a.test');
+insert into public.people (id, user_id, full_name, work_email) values
+  ('20000000-0000-0000-0000-000000000c31', '00000000-0000-0000-0000-000000000c31', 'Gala Secretary', 'gala@a.test'),
+  ('20000000-0000-0000-0000-000000000c32', '00000000-0000-0000-0000-000000000c32', 'Remi Recruiter', 'remi@a.test'),
+  ('20000000-0000-0000-0000-000000000c33', null, 'Lea Leaver', 'lea@a.test');
+insert into public.access_grants (id, person_id, company_id, source_preset_id) values
+  ('40000000-0000-0000-0000-000000000c31', '20000000-0000-0000-0000-000000000c31', '10000000-0000-0000-0000-00000000000a',
+    (select id from public.permission_presets where name = 'General Administrator' and company_id is null)),
+  ('40000000-0000-0000-0000-000000000c32', '20000000-0000-0000-0000-000000000c32', '10000000-0000-0000-0000-00000000000a',
+    (select id from public.permission_presets where name = 'Recruiter' and company_id is null));
+insert into public.grant_capabilities (grant_id, capability_key)
+select g.id, pc.capability_key from public.access_grants g join public.preset_capabilities pc on pc.preset_id = g.source_preset_id
+ where g.id in ('40000000-0000-0000-0000-000000000c31', '40000000-0000-0000-0000-000000000c32');
+insert into public.employment_periods (id, person_id, company_id, job_title, start_date, status) values
+  ('30000000-0000-0000-0000-000000000c31', '20000000-0000-0000-0000-000000000c31', '10000000-0000-0000-0000-00000000000a', 'Secretary', current_date - 100, 'active'),
+  ('30000000-0000-0000-0000-000000000c33', '20000000-0000-0000-0000-000000000c33', '10000000-0000-0000-0000-00000000000a', 'Starter', current_date, 'pre_start');
+insert into public.jobs (id, company_id, title, status) values
+  ('70000000-0000-0000-0000-000000000c33', '10000000-0000-0000-0000-00000000000a', 'Secretary test job', 'open');
+insert into public.candidates (id, full_name, email) values
+  ('80000000-0000-0000-0000-000000000c33', 'Ivo Incoming', 'ivo@cand.test');
+insert into public.applications (id, job_id, company_id, candidate_id, stage_key, sub_status_key) values
+  ('90000000-0000-0000-0000-000000000c33', '70000000-0000-0000-0000-000000000c33', '10000000-0000-0000-0000-00000000000a', '80000000-0000-0000-0000-000000000c33', 'offer', 'offer_made');
+insert into public.offers (application_id, company_id, status, contract_required) values
+  ('90000000-0000-0000-0000-000000000c33', '10000000-0000-0000-0000-00000000000a', 'accepted', true);
+insert into public.plans (id, kind, person_id, company_id, employment_period_id, start_date, status) values
+  ('40000000-0000-0000-0000-000000000c33', 'onboarding', '20000000-0000-0000-0000-000000000c33', '10000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-000000000c33', current_date, 'in_progress');
+insert into public.plan_tasks (plan_id, title, task_key, owner_role, status, sort_order, phase_key) values
+  ('40000000-0000-0000-0000-000000000c33', 'Buddy assigned', 'buddy', 'hr', 'open', 85, 'before_start'),
+  ('40000000-0000-0000-0000-000000000c33', 'Welcome note sent', null, 'hr', 'open', 90, 'before_start');
+
+-- The checklists: equipment lines are the General Administrator's, the buddy is HR's.
+do $$ begin
+  assert not exists (select 1 from public.template_tasks where key = 'starter_kit' and archived_at is null
+                      and (default_owner_role <> 'general_admin' or title = 'Starter kit issued')),
+    '0133: the starter kit is now the General Administrator''s equipment, card and backpack line';
+  assert not exists (select 1 from public.template_tasks where key = 'return_form' and archived_at is null and default_owner_role <> 'general_admin'),
+    '0133: the return form is the General Administrator''s';
+  assert not exists (select 1 from public.template_tasks where key = 'buddy' and archived_at is null and default_owner_role <> 'hr'),
+    '0133: the buddy line is HR''s';
+end $$;
+
+-- A leaver's equipment goes back to the General Administrator.
+insert into public.assets (id, company_id, asset_tag, type_key, model) values
+  ('a0000000-0000-0000-0000-000000000c33', '10000000-0000-0000-0000-00000000000a', 'LT-0C33', 'laptop', 'Leaver laptop');
+insert into public.asset_assignments (asset_id, person_id, issued_at) values
+  ('a0000000-0000-0000-0000-000000000c33', '20000000-0000-0000-0000-000000000c31', now() - interval '30 days');
+insert into public.plans (id, kind, person_id, company_id, employment_period_id, start_date, status) values
+  ('40000000-0000-0000-0000-000000000c34', 'offboarding', '20000000-0000-0000-0000-000000000c31', '10000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-000000000c31', current_date + 10, 'in_progress');
+do $$ begin
+  assert app.add_equipment_tasks('40000000-0000-0000-0000-000000000c34') = 1, '0133: one return line for the one item held';
+  assert (select owner_role || '|' || owner_id from public.plan_tasks where plan_id = '40000000-0000-0000-0000-000000000c34' and asset_id is not null)
+       = 'general_admin|20000000-0000-0000-0000-000000000001', '0133: the return line is the General Administrator''s';
+end $$;
+
+-- The General Administrator follows, but does not run the hire.
+set app.test_uid = '00000000-0000-0000-0000-000000000c31';
+set role authenticated;
+do $$ begin
+  assert exists (select 1 from public.applications where id = '90000000-0000-0000-0000-000000000c33'), '0133: the General Administrator sees the candidates';
+  begin
+    perform public.set_onboarding_buddy('40000000-0000-0000-0000-000000000c33', '20000000-0000-0000-0000-000000000c31');
+    assert false, '0133: the General Administrator picked the buddy';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.confirm_first_day('30000000-0000-0000-0000-000000000c33');
+    assert false, '0133: the General Administrator confirmed the first day';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.mark_did_not_start('30000000-0000-0000-0000-000000000c33', 'No show');
+    assert false, '0133: the General Administrator marked Did not start';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.create_employee(jsonb_build_object('application_id', '90000000-0000-0000-0000-000000000c33',
+      'full_name', 'Ivo Incoming', 'job_title', 'Secretary test', 'start_date', current_date + 14));
+    assert false, '0133: the General Administrator confirmed a hire';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+-- The Recruiter confirms the hire, with no signed contract on the offer.
+set app.test_uid = '00000000-0000-0000-0000-000000000c32';
+set role authenticated;
+do $$ declare r jsonb; begin
+  assert public.ensure_location('10000000-0000-0000-0000-00000000000a', 'Struga') is not null, '0133: the Recruiter types the hire''s location';
+  r := public.create_employee(jsonb_build_object('application_id', '90000000-0000-0000-0000-000000000c33',
+    'full_name', 'Ivo Incoming', 'job_title', 'Secretary test', 'start_date', current_date + 14));
+  assert r->>'employment_period_id' is not null, '0133: the Recruiter confirmed the hire: ' || r::text;
+  begin
+    perform public.confirm_first_day('30000000-0000-0000-0000-000000000c33');
+    assert false, '0133: the Recruiter confirmed the first day';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+set app.test_uid = '';
+do $$ begin
+  assert (select stage_key from public.applications where id = '90000000-0000-0000-0000-000000000c33') = 'hired', '0133: hired without the signed contract';
+end $$;
+
+-- HR (an admin) does the buddy and the first day.
+set app.test_uid = '00000000-0000-0000-0000-000000000004';  -- Ada, admin
+set role authenticated;
+do $$ begin
+  perform public.set_onboarding_buddy('40000000-0000-0000-0000-000000000c33', '20000000-0000-0000-0000-000000000c31');
+  perform public.confirm_first_day('30000000-0000-0000-0000-000000000c33');
+end $$;
+reset role;
+set app.test_uid = '';
+do $$ begin
+  assert (select status from public.employment_periods where id = '30000000-0000-0000-0000-000000000c33') = 'active', '0133: HR confirmed the first day';
+end $$;
+
+-- Naming HR hands them the HR lines nobody has.
+update public.plan_tasks set owner_id = null where plan_id = '40000000-0000-0000-0000-000000000c33' and title = 'Welcome note sent';
+insert into public.workflow_owners (company_id, role_key, person_id) values
+  ('10000000-0000-0000-0000-00000000000a', 'hr_owner', '20000000-0000-0000-0000-000000000004');
+do $$ begin
+  assert (select owner_id from public.plan_tasks where plan_id = '40000000-0000-0000-0000-000000000c33' and title = 'Welcome note sent')
+       = '20000000-0000-0000-0000-000000000004', '0133: the named HR takes the open HR line';
+  assert app.owner_for_role('40000000-0000-0000-0000-000000000c33', 'hr') = '20000000-0000-0000-0000-000000000004', '0133: HR lines go to the named HR';
+end $$;
+delete from public.workflow_owners where company_id = '10000000-0000-0000-0000-00000000000a' and role_key = 'hr_owner';
+
+-- ------------------------------------------- the same access in every company at once (0134)
+set app.test_uid = '00000000-0000-0000-0000-000000000004';  -- Ada, admin
+set role authenticated;
+do $$ declare r jsonb; v_preset uuid; v_caps text[]; begin
+  select id, (select array_agg(capability_key) from public.preset_capabilities where preset_id = p.id)
+    into v_preset, v_caps
+    from public.permission_presets p where name = 'General Administrator' and company_id is null;
+  r := public.apply_access_to_companies('20000000-0000-0000-0000-000000000c31', v_preset, v_caps,
+         array['10000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000b']::uuid[], true);
+  assert (r->>'companies')::int = 2, '0134: two companies: ' || r::text;
+  begin
+    perform public.apply_access_to_companies('20000000-0000-0000-0000-000000000c31', v_preset, array['candidates.review'],
+              array['10000000-0000-0000-0000-00000000000b']::uuid[]);
+    assert false, '0134: a permission without its prerequisite';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.apply_access_to_companies('20000000-0000-0000-0000-000000000c31', null, array['people.view'],
+              array['10000000-0000-0000-0000-00000000000b']::uuid[], true);
+    assert false, '0134: named General Administrator without the role';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
+reset role;
+set app.test_uid = '';
+do $$ begin
+  assert (select count(*) from public.access_grants g join public.permission_presets p on p.id = g.source_preset_id
+           where g.person_id = '20000000-0000-0000-0000-000000000c31' and p.name = 'General Administrator'
+             and g.company_id in ('10000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000b')) = 2,
+    '0134: the role is saved in both companies';
+  assert (select string_agg(gc.capability_key, ',' order by gc.capability_key) from public.grant_capabilities gc
+            join public.access_grants g on g.id = gc.grant_id
+           where g.person_id = '20000000-0000-0000-0000-000000000c31' and g.company_id = '10000000-0000-0000-0000-00000000000b')
+       = 'candidates.view,it.assign,it.view,jobs.view,people.view,tasks.assign,tasks.complete,tasks.view',
+    '0134: Company B gets exactly the role''s permissions';
+  assert (select person_id from public.workflow_owners where company_id = '10000000-0000-0000-0000-00000000000b' and role_key = 'general_admin')
+       = '20000000-0000-0000-0000-000000000c31', '0134: named General Administrator in Company B';
+  assert (select owner_id from public.plan_tasks where plan_id = '40000000-0000-0000-0000-000000000c34' and asset_id is not null)
+       = '20000000-0000-0000-0000-000000000c31', '0134 + 0133: the named General Administrator takes the open equipment line';
+end $$;
+-- Someone without "Manage access" cannot.
+set app.test_uid = '00000000-0000-0000-0000-000000000a02';  -- Rita, Company HR (no access.manage)
+set role authenticated;
+do $$ begin
+  begin
+    perform public.apply_access_to_companies('20000000-0000-0000-0000-000000000c31', null, array['people.view'],
+              array['10000000-0000-0000-0000-00000000000a']::uuid[]);
+    assert false, '0134: access given without Manage access';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+set app.test_uid = '';
+-- Company A's General Administrator goes back to the fixture's.
+update public.workflow_owners set person_id = '20000000-0000-0000-0000-000000000001'
+ where company_id = '10000000-0000-0000-0000-00000000000a' and role_key = 'general_admin';
+
+-- ------------------------------------------- HR's review of v2.2, the rest (0135)
+do $$ begin
+  assert (select string_agg(name, ',') from public.pipeline_templates where company_id is null) = 'Full pipeline',
+    '0135: one pipeline';
+  assert (select archived_at is not null from public.application_sub_statuses where key = 'rejected_at_offer'),
+    '0135: "Rejected at offer" is retired';
+  assert (select count(*) from public.rejection_reasons where key in ('salary', 'culture') and archived_at is not null) = 2,
+    '0135: Salary and Team fit are retired';
+  assert not exists (select 1 from public.rejection_reasons where key in ('salary', 'culture') and archived_at is null),
+    '0135: and not offered';
+end $$;
+
+-- An answered offer tells its author only.
+insert into public.jobs (id, company_id, title, status) values
+  ('70000000-0000-0000-0000-000000000d35', '10000000-0000-0000-0000-00000000000a', 'Release two job', 'open');
+insert into public.candidates (id, full_name, email) values
+  ('80000000-0000-0000-0000-000000000d35', 'Oto Offer', 'oto@cand.test'),
+  ('80000000-0000-0000-0000-000000000d36', 'Rea Reply', 'rea@cand.test');
+insert into public.applications (id, job_id, company_id, candidate_id, stage_key, sub_status_key, source_key, received_at) values
+  ('90000000-0000-0000-0000-000000000d35', '70000000-0000-0000-0000-000000000d35', '10000000-0000-0000-0000-00000000000a',
+   '80000000-0000-0000-0000-000000000d35', 'offer', 'offer_made', null, now()),
+  ('90000000-0000-0000-0000-000000000d36', '70000000-0000-0000-0000-000000000d35', '10000000-0000-0000-0000-00000000000a',
+   '80000000-0000-0000-0000-000000000d36', 'screening', 'applied', 'careers_page', now() - interval '10 days');
+insert into public.offers (id, application_id, company_id, status, created_by) values
+  ('a1000000-0000-0000-0000-000000000d35', '90000000-0000-0000-0000-000000000d35', '10000000-0000-0000-0000-00000000000a',
+   'approved', '20000000-0000-0000-0000-000000000c32');
+update public.offers set status = 'extended' where id = 'a1000000-0000-0000-0000-000000000d35';
+insert into public.job_team (job_id, person_id, role) values
+  ('70000000-0000-0000-0000-000000000d35', '20000000-0000-0000-0000-000000000c32', 'recruiter');
+do $$ declare t text; begin
+  t := (select candidate_token from public.offers where id = 'a1000000-0000-0000-0000-000000000d35');
+  perform public.answer_offer_by_token(t, 'accepted');
+  assert (select string_agg(person_id::text, ',') from public.notifications
+           where kind = 'offer.answered' and entity_id = 'a1000000-0000-0000-0000-000000000d35') = '20000000-0000-0000-0000-000000000c32',
+    '0135: only the offer''s author (the Recruiter) hears the answer';
+  assert (select body from public.notifications where kind = 'offer.answered' and entity_id = 'a1000000-0000-0000-0000-000000000d35')
+       like 'Confirm the hire.%', '0133: the signed contract is not asked for first';
+
+  -- No reply yet: the job's Recruiter.
+  perform public.run_hiring_clocks();
+  assert exists (select 1 from public.notifications where kind = 'application.first_response'
+                  and entity_id = '90000000-0000-0000-0000-000000000d36' and person_id = '20000000-0000-0000-0000-000000000c32'),
+    '0135: "No reply yet" goes to the job''s Recruiter';
+end $$;
+
+-- Whoever may request a hire may type its location.
+set app.test_uid = '00000000-0000-0000-0000-000000000a01';  -- a Hiring Manager (jobs.request)
+set role authenticated;
+do $$ begin
+  assert public.ensure_location('10000000-0000-0000-0000-00000000000a', 'Ohrid, North Macedonia') is not null,
+    '0135: the requester types where the position is based';
 end $$;
 reset role;
 set app.test_uid = '';

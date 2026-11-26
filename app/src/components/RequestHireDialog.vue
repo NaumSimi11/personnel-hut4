@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { bandFields, parseSalaryBand } from '@/lib/salaryBand'
 import { loadCompanyStructure } from '@/lib/companyStructure'
+import LocationInput from '@/components/locations/LocationInput.vue'
 
 /**
  * Request a new hire — or revise one that was sent back (plan 042). A new
@@ -46,9 +47,11 @@ const form = ref({
   bandMax: '',
   bandCurrency: 'EUR',
   departmentId: '',
-  locationId: '',
+  locationName: '',
   employmentTypeKey: '',
 })
+// The request's saved location, shown by name once the company's locations load.
+const savedLocationId = ref<string | null>(null)
 // 0111: the department a request hires for, for the dashboard.
 // 0117 (D15): and its location, from the same company structure.
 const departments = ref<{ id: string; name: string }[]>([])
@@ -68,8 +71,12 @@ watch(
       console.error('Departments load failed:', e instanceof Error ? e.message : e)
     }
     const keepDept = departments.value.some((d) => d.id === form.value.departmentId)
-    const keepLoc = locations.value.some((l) => l.id === form.value.locationId)
-    form.value = { ...form.value, departmentId: keepDept ? form.value.departmentId : '', locationId: keepLoc ? form.value.locationId : '' }
+    const savedName = locations.value.find((l) => l.id === savedLocationId.value)?.name
+    form.value = {
+      ...form.value,
+      departmentId: keepDept ? form.value.departmentId : '',
+      locationName: form.value.locationName || savedName || '',
+    }
   },
 )
 const error = ref<string | null>(null)
@@ -87,10 +94,11 @@ function open(): void {
     targetStartDate: '',
     hiringManagerId: '',
     departmentId: '',
-    locationId: '',
+    locationName: '',
     employmentTypeKey: '',
     ...bandFields(null),
   }
+  savedLocationId.value = null
   dialog.value?.showModal()
 }
 
@@ -116,10 +124,11 @@ function openRevision(target: RevisionTarget): void {
     targetStartDate: target.target_start_date ?? '',
     hiringManagerId: target.hiring_manager_id ?? '',
     departmentId: target.department_id ?? '',
-    locationId: target.location_id ?? '',
+    locationName: locations.value.find((l) => l.id === target.location_id)?.name ?? '',
     employmentTypeKey: target.employment_type_key ?? '',
     ...bandFields(target.budget),
   }
+  savedLocationId.value = target.location_id ?? null
   dialog.value?.showModal()
 }
 defineExpose({ open, openRevision, openAmend })
@@ -138,6 +147,13 @@ async function submit(): Promise<void> {
   }
   busy.value = true
   try {
+    // HR, 26 Nov: the location is typed in; a new place becomes one of the company's locations.
+    let locationId: string | null = null
+    if (parsed.data.locationName) {
+      const loc = await supabase.rpc('ensure_location', { p_company_id: parsed.data.companyId, p_name: parsed.data.locationName })
+      if (loc.error || !loc.data) throw new Error(loc.error?.message || 'Could not save the location.')
+      locationId = loc.data as string
+    }
     if (revising.value && amending.value) {
       const { data, error: rpcErr } = await supabase.rpc('amend_hiring_request', {
         p_request_id: revising.value.id,
@@ -149,7 +165,7 @@ async function submit(): Promise<void> {
           hiring_manager_id: parsed.data.hiringManagerId || null,
           budget: band.band,
           department_id: parsed.data.departmentId,
-          location_id: parsed.data.locationId || null,
+          location_id: locationId,
           employment_type_key: parsed.data.employmentTypeKey || null,
         },
       })
@@ -170,7 +186,7 @@ async function submit(): Promise<void> {
           hiring_manager_id: parsed.data.hiringManagerId || null,
           budget: band.band,
           department_id: parsed.data.departmentId,
-          location_id: parsed.data.locationId || null,
+          location_id: locationId,
           employment_type_key: parsed.data.employmentTypeKey || null,
           status: 'submitted',
         })
@@ -191,7 +207,7 @@ async function submit(): Promise<void> {
       hiring_manager_id: parsed.data.hiringManagerId || null,
       budget: band.band,
       department_id: parsed.data.departmentId,
-      location_id: parsed.data.locationId || null,
+      location_id: locationId,
       employment_type_key: parsed.data.employmentTypeKey || null,
       requested_by: auth.personId,
       status: 'submitted',
@@ -302,10 +318,8 @@ onMounted(async () => {
         </div>
         <div class="field">
           <label for="rh-location">Location (optional)</label>
-          <select id="rh-location" v-model="form.locationId">
-            <option value="">Not set</option>
-            <option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option>
-          </select>
+          <LocationInput id="rh-location" v-model="form.locationName" :suggestions="locations.map((l) => l.name)" aria-label="Where the position is based" />
+          <small class="hint">Where the position is based: Skopje, Struga, Vilnius, Lithuania…</small>
         </div>
         <div class="field">
           <label for="rh-type">Employment type (optional)</label>

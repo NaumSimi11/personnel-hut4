@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { BOARD_COLUMNS } from '@/lib/pipelineBoard'
 import { computed, onMounted, ref, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
@@ -107,22 +106,18 @@ async function resetTemplate(): Promise<void> {
 }
 
 // ----------------------------------------------------- reasons and templates
-// A pipeline template names stages by status key; show the board's stage name.
-const stageLabel = (key: string): string => BOARD_COLUMNS.find((c) => c.optional === key)?.label ?? key
 const reasons = ref<{ key: string; label: string; archived_at: string | null }[]>([])
 const newReason = ref('')
-const pipelines = ref<{ id: string; name: string; skip_statuses: string[]; company_id: string | null }[]>([])
 const offerTemplates = ref<{ id: string; name: string; bonus: string | null; benefits: string | null; conditions: string | null; company_id: string | null }[]>([])
 const newOffer = ref({ name: '', bonus: '', benefits: '', conditions: '' })
 
 async function loadLists(): Promise<void> {
-  const [r, p, o] = await Promise.all([
+  // 0135: one pipeline for every job, so there are no pipeline templates to list.
+  const [r, o] = await Promise.all([
     supabase.from('rejection_reasons').select('key, label, archived_at').order('sort_order'),
-    supabase.from('pipeline_templates').select('id, name, skip_statuses, company_id').order('name'),
     supabase.from('offer_templates').select('id, name, bonus, benefits, conditions, company_id').order('name'),
   ])
   reasons.value = r.data ?? []
-  pipelines.value = p.data ?? []
   offerTemplates.value = o.data ?? []
 }
 async function addReason(): Promise<void> {
@@ -279,16 +274,6 @@ onMounted(async () => {
       </form>
     </section>
 
-    <section class="card">
-      <h2>Pipeline templates</h2>
-      <p class="hint">Picked on a job's Board before it opens.</p>
-      <ul class="list">
-        <li v-for="p in pipelines" :key="p.id">
-          <span>{{ p.name }}</span>
-          <small>{{ p.skip_statuses.length ? `skips ${p.skip_statuses.map(stageLabel).join(', ')}` : 'every stage' }}</small>
-        </li>
-      </ul>
-    </section>
   </div>
 </template>
 

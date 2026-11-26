@@ -120,14 +120,14 @@ describe('nextActionSentence', () => {
 
   it('counts the days a line is already late', () => {
     expect(nextActionSentence(of({ title: 'Agreement signed', owner_role: 'hr' }, -3)))
-      .toBe('Agreement signed — General Administrator, 3 days overdue')
+      .toBe('Agreement signed — HR, 3 days overdue')
   })
 
   it('reads naturally for a single day', () => {
     expect(nextActionSentence(of({ title: 'Agreement signed', owner_role: 'hr' }, -1)))
-      .toBe('Agreement signed — General Administrator, 1 day overdue')
+      .toBe('Agreement signed — HR, 1 day overdue')
     expect(nextActionSentence(of({ title: 'First 1:1', owner_role: 'hr' }, 1)))
-      .toBe('First 1:1 — General Administrator, due tomorrow')
+      .toBe('First 1:1 — HR, due tomorrow')
   })
 
   it('leads with the blockage when a line is stuck', () => {

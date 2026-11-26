@@ -26,8 +26,9 @@ export type ChecklistTask = {
 export type Phase = { key: string; label: string; sort_order: number }
 
 export const OWNER_ROLES = [
-  // The key stays 'hr' in the data; since 0121 its lines go to the General Administrator.
-  { key: 'hr', label: 'General Administrator' },
+  // 0133: HR's lines go to the company's HR; the General Administrator (the secretary) has the equipment lines.
+  { key: 'hr', label: 'HR' },
+  { key: 'general_admin', label: 'General Administrator' },
   { key: 'it', label: 'IT' },
   { key: 'manager', label: 'Hiring Manager' },
   { key: 'employee', label: 'Employee' },
@@ -106,7 +107,7 @@ export function lineInput(kind: ChecklistKind) {
   return z.object({
     title: z.string().trim().min(2, 'Enter what has to be done.').max(160),
     description: z.string().trim().max(500),
-    ownerRole: z.enum(['hr', 'it', 'manager', 'employee', 'finance']),
+    ownerRole: z.enum(['hr', 'general_admin', 'it', 'manager', 'employee', 'finance']),
     phaseKey: z.string().refine((k) => PHASES_FOR[kind].includes(k), 'Choose when it is due.'),
     dueOffsetDays: z.number().int().min(-60, 'At most 60 days before.').max(120, 'At most 120 days after.'),
     critical: z.boolean(),

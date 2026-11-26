@@ -211,7 +211,7 @@ watch(
   () => void loadSteps(live.value?.id),
 )
 
-// 0106: an accepted offer needs its signed contract (one of the application's files) before the hire.
+// 0106: the signed contract (one of the application's files) is recorded on the offer; since 0133 it is optional.
 const files = ref<{ id: string; original_name: string }[]>([])
 const contractPick = ref('')
 async function loadFiles(): Promise<void> {
@@ -431,7 +431,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
               </select>
               <button class="button secondary small-btn" type="button" :disabled="busy || contractPick === (live.contract_file_id ?? '')" @click="saveContract(live)">Save</button>
             </template>
-            <small v-if="!live.contract_file_id" class="band-out">Upload the signed contract under Files and pick it here — the hire waits for it.</small>
+            <small v-if="!live.contract_file_id">Optional: upload the signed contract under Files and pick it here. The hire does not wait for it.</small>
             <small v-else>Signed contract recorded.</small>
           </div>
           <small v-if="live.status === 'extended'" class="expiry" data-testid="offer-expiry">

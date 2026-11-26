@@ -4,8 +4,8 @@
  * applications it holds and which status a card dropped on it gets. Hired is
  * reached through the offer only, so nothing is dropped there.
  *
- * Owners are Recruiter, Hiring Manager and General Administrator (B3; HR's
- * work went to the General Administrator on 18 Nov).
+ * Owners are the Recruiter and the Hiring Manager (B3). Since 0133 the
+ * General Administrator only follows: the Recruiter sends the offer and confirms the hire.
  */
 export type BoardApplication = {
   id: string
@@ -40,9 +40,9 @@ export const BOARD_COLUMNS: ReadonlyArray<BoardColumn> = [
     holds: (a) => a.in_play && a.stage_key === 'interview' && !OPTIONAL_INTERVIEW.has(a.sub_status_key ?? '') },
   { key: 'final', label: 'Final interview', owner: 'Hiring Manager', target: 'interview_stakeholders', optional: 'interview_stakeholders',
     holds: (a) => a.in_play && a.sub_status_key === 'interview_stakeholders' },
-  { key: 'offer', label: 'Offer', owner: 'General Administrator', target: 'offer_made', optional: null,
+  { key: 'offer', label: 'Offer', owner: 'Recruiter', target: 'offer_made', optional: null,
     holds: (a) => a.in_play && a.stage_key === 'offer' },
-  { key: 'hired', label: 'Hired', owner: 'General Administrator', target: null, optional: null,
+  { key: 'hired', label: 'Hired', owner: 'Recruiter', target: null, optional: null,
     holds: (a) => a.stage_key === 'hired' },
 ]
 

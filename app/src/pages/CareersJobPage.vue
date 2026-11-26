@@ -21,7 +21,7 @@ const privacy = ref<PrivacyNotice | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 
-const form = ref({ name: '', email: '', phone: '', consent: false })
+const form = ref({ name: '', email: '', phone: '', linkedin: '', consent: false })
 const answers = ref<Record<string, string>>({})
 const cv = ref<File | null>(null)
 const submitting = ref(false)
@@ -35,6 +35,12 @@ const applicantInput = z.object({
   name: z.string().trim().min(2, 'Enter your full name.').max(120),
   email: z.string().trim().email('Enter a valid email address.').max(320),
   phone: z.string().trim().max(40),
+  // Optional; the server checks it is a profile link and matches it to earlier applications.
+  linkedin: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => v === '' || /linkedin\.com\/in\/[^/?#\s]+/i.test(v), 'Paste the link to your LinkedIn profile (linkedin.com/in/…).'),
   consent: z.literal(true, { errorMap: () => ({ message: 'Please confirm you are happy for us to process your application.' }) }),
 })
 
@@ -81,6 +87,7 @@ async function submit(event: Event): Promise<void> {
   data.set('name', parsed.data.name)
   data.set('email', parsed.data.email)
   data.set('phone', parsed.data.phone)
+  data.set('linkedin', parsed.data.linkedin)
   data.set('consent', 'true')
   data.set(
     'answers',
@@ -160,6 +167,10 @@ onMounted(async () => {
             <div class="field">
               <label for="apply-phone">Phone (optional)</label>
               <input id="apply-phone" v-model="form.phone" name="phone" type="tel" maxlength="40" autocomplete="tel" />
+            </div>
+            <div class="field">
+              <label for="apply-linkedin">LinkedIn profile (optional)</label>
+              <input id="apply-linkedin" v-model="form.linkedin" name="linkedin" type="url" maxlength="300" placeholder="https://www.linkedin.com/in/…" autocomplete="url" />
             </div>
           </div>
 

@@ -5896,6 +5896,16 @@ export type Database = {
         Args: { p_period_id: string; p_reason: string }
         Returns: Json
       }
+      apply_access_to_companies: {
+        Args: {
+          p_person_id: string
+          p_preset_id: string | null
+          p_capabilities: string[]
+          p_company_ids: string[]
+          p_name_general_admin?: boolean
+        }
+        Returns: Json
+      }
       ensure_location: {
         Args: { p_company_id: string; p_name: string }
         Returns: string

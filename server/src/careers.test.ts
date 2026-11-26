@@ -8,6 +8,7 @@ import {
   isDuplicateApplication,
   isShortCode,
   phoneKey,
+  linkedinKey,
   isHoneypotTripped,
   publicBrief,
   publicPrivacyNotice,
@@ -291,5 +292,33 @@ describe('phoneKey (T6: the same phone is the same person)', () => {
     expect(phoneKey('12345')).toBeNull()
     expect(phoneKey('')).toBeNull()
     expect(phoneKey(undefined)).toBeNull()
+  })
+})
+
+describe('linkedinKey (HR, 26 Nov: the same LinkedIn profile is the same person)', () => {
+  it('keys a profile link like the database does (app.linkedin_key)', () => {
+    expect(linkedinKey('https://www.LinkedIn.com/in/Jamie-Taylor-123/?trk=x')).toBe('jamie-taylor-123')
+    expect(linkedinKey('linkedin.com/in/jamie')).toBe('jamie')
+  })
+  it('has no key without a profile link', () => {
+    expect(linkedinKey('')).toBeNull()
+    expect(linkedinKey(null)).toBeNull()
+    expect(linkedinKey('https://linkedin.com/company/hut4')).toBeNull()
+  })
+})
+
+describe('applicationInput: LinkedIn', () => {
+  const base = { name: 'Jamie Taylor', email: 'jamie@example.test', answers: '[]', consent: 'true' }
+  it('is optional', () => {
+    const r = applicationInput.safeParse(base)
+    expect(r.success && r.data.linkedin).toBe('')
+  })
+  it('takes a profile link', () => {
+    const r = applicationInput.safeParse({ ...base, linkedin: ' https://linkedin.com/in/jamie ' })
+    expect(r.success && r.data.linkedin).toBe('https://linkedin.com/in/jamie')
+  })
+  it('refuses something that is not a profile link', () => {
+    const r = applicationInput.safeParse({ ...base, linkedin: 'my profile' })
+    expect(r.success ? '' : r.error.issues[0]?.message).toBe('Paste the link to your LinkedIn profile (linkedin.com/in/…).')
   })
 })

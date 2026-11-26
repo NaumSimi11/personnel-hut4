@@ -79,6 +79,14 @@ export const applicationInput = z.object({
   name: z.string().trim().min(2, 'Enter your full name.').max(120),
   email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(320),
   phone: z.string().trim().max(40).optional().default(''),
+  // HR, 26 Nov: optional; one more way to recognise someone who applied before.
+  linkedin: z
+    .string()
+    .trim()
+    .max(300, 'Keep the LinkedIn link under 300 characters.')
+    .refine((v) => v === '' || linkedinKey(v) !== null, 'Paste the link to your LinkedIn profile (linkedin.com/in/…).')
+    .optional()
+    .default(''),
   answers: z.unknown().transform(parseAnswers),
   consent: z
     .union([z.literal('true'), z.literal('on'), z.literal(true)])
@@ -215,6 +223,15 @@ export function summaryOf(description: string | null, max = 200): string {
 export function phoneKey(phone: string | null | undefined): string | null {
   const digits = (phone ?? '').replace(/[^0-9]/g, '')
   return digits.length >= 8 ? digits.slice(-8) : null
+}
+
+/**
+ * A LinkedIn profile as the database keys it (app.linkedin_key, 0067): the
+ * part after linkedin.com/in/, lower-cased. The same key is the same person.
+ */
+export function linkedinKey(url: string | null | undefined): string | null {
+  const match = /linkedin\.com\/in\/([^/?#\s]+)/.exec((url ?? '').toLowerCase())
+  return match?.[1] ? match[1] : null
 }
 
 /** The same person applying again for a role they are still in the running for. */

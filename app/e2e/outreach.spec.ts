@@ -6,9 +6,10 @@ import { expect, test } from '@playwright/test'
  * sub-status beside the stage and flags "not responding"; two rows are
  * logged at once from the tab, one more from its application page; the
  * timeline carries the entry; the Reports attention tile counts it until
- * the fresh event clears it. Since plan 075 the picker offers every live
- * status by stage, and a quick "Move to interview" sets Interview's first
- * open status as one stage_change. Seeds one open Snowball job, three
+ * the fresh event clears it. Since plan 2026-11-30 the picker offers only
+ * the statuses of the stage the candidate is in, and "Invite to interview"
+ * sets Interview's first open status as one stage_change before the
+ * schedule form opens (cancelled here). Seeds one open Snowball job, three
  * applications at Screening (head hunt → Associated by the trigger) and one
  * at Screening / Contacted whose only activity is 31 days old; cleans
  * before and after.
@@ -25,14 +26,13 @@ const INTERESTED_NOTE = 'E2E: keen, wants to talk next week'
 const QUIET_DAYS = 31
 const DAY_MS = 86_400_000
 
-// Zoho's wording, as migration 0095 ships it.
-// HR's statuses (0098) are labelled by their keys until HR renames them on Hiring → Labels.
+// HR's statuses (0098) in plain words since 0137.
 const LABEL = {
-  sourced: 'sourced',
-  contactAttempted: 'contacted',
-  contacted: 'contacted',
-  interested: 'interested',
-  interviewFirst: 'interview_to_schedule',
+  sourced: 'Sourced',
+  contactAttempted: 'Contacted',
+  contacted: 'Contacted',
+  interested: 'Interested',
+  interviewFirst: 'To schedule',
 } as const
 
 function serviceClient() {
@@ -179,7 +179,7 @@ test('sub-status badges → bulk Set status → the timeline → the report tile
 
   // The Applications tab: three "Associated", the fourth "Contacted". "Not responding"
   // is one of HR's own statuses, so the job's list never adds the automatic flag.
-  await page.goto(`/hiring/jobs/${jobId}?tab=applications`)
+  await page.goto(`/hiring/jobs/${jobId}?tab=candidates&stage=screening`)
   const rowOf = (name: (typeof NAMES)[number]) => page.locator('.application-row', { hasText: candidateName(name) })
   for (const name of ['Ana', 'Ben', 'Cal'] as const) {
     await expect(rowOf(name).locator('.badge')).toHaveText('Screening')
@@ -202,9 +202,9 @@ test('sub-status badges → bulk Set status → the timeline → the report tile
   const dialog = page.getByTestId('outreach-dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('Set the status for 2 applications.')
-  // Every live status, grouped by stage — never Hired, which only the hire sets.
+  // Only Screening's statuses (the view's stage) — never another stage's, never Hired.
   await expect(dialog.getByTestId('outreach-sub-contacted')).toBeVisible()
-  await expect(dialog.getByTestId('outreach-sub-interview_to_schedule')).toBeVisible()
+  await expect(dialog.getByTestId('outreach-sub-interview_to_schedule')).toHaveCount(0)
   await expect(dialog.getByTestId('outreach-sub-hired')).toHaveCount(0)
   await dialog.getByTestId('outreach-sub-contacted').check()
   await dialog.getByTestId('outreach-note').fill(VOICEMAIL_NOTE)
@@ -250,7 +250,7 @@ test('sub-status badges → bulk Set status → the timeline → the report tile
   const pageDialog = page.getByTestId('outreach-dialog')
   await expect(pageDialog).toBeVisible()
   await expect(pageDialog).toContainText(`Set the status for ${candidateName('Dee')}.`)
-  await expect(pageDialog.getByTestId('outreach-sub-offer_made')).toBeVisible() // every stage's statuses
+  await expect(pageDialog.getByTestId('outreach-sub-offer_made')).toHaveCount(0) // only Screening's statuses
   await pageDialog.getByTestId('outreach-sub-interested').check()
   await pageDialog.getByTestId('outreach-note').fill(INTERESTED_NOTE)
   await pageDialog.getByTestId('outreach-save').click()
@@ -279,11 +279,18 @@ test('sub-status badges → bulk Set status → the timeline → the report tile
   const notRespondingAfter = await readNotResponding(page)
   expect(notRespondingAfter).toBe(notRespondingBefore - 1)
 
-  // A quick move to Interview sets its first open status, as one stage_change.
-  await page.goto(`/hiring/jobs/${jobId}?tab=applications`)
+  // Invite to interview sets Interview's first open status, as one stage_change,
+  // then opens the schedule form; cancelled, Cal waits under Interview.
+  await page.goto(`/hiring/jobs/${jobId}?tab=candidates&stage=screening`)
   await expect(rowOf('Cal').getByTestId('sub-badge')).toHaveText(LABEL.sourced)
-  await rowOf('Cal').getByRole('button', { name: 'Move to interview' }).click()
+  await rowOf('Cal').getByRole('button', { name: 'Invite to interview' }).click()
+  const schedule = page.getByTestId('schedule-interview-dialog')
+  await expect(schedule).toBeVisible()
+  await schedule.getByRole('button', { name: 'Cancel' }).click()
+  await expect(schedule).toBeHidden()
+  await expect(page).toHaveURL(/stage=interview/)
   await expect(rowOf('Cal').locator('.badge')).toHaveText('Interview')
+  await expect(rowOf('Cal').getByRole('button', { name: 'Schedule interview' })).toBeVisible()
   await expect(rowOf('Cal').getByTestId('sub-badge')).toHaveText(LABEL.interviewFirst)
   await expect(rowOf('Cal').getByTestId('not-responding-badge')).toHaveCount(0)
   const { data: cal } = await db.from('applications').select('stage_key, sub_status_key, in_play').eq('id', appIds.Cal).single()

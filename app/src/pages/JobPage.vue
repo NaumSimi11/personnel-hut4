@@ -1,40 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { candidateQueue, candidateNextStep } from '@/lib/hiringJourney'
-import AddCandidateDialog from '@/components/AddCandidateDialog.vue'
-import UploadCvsDialog from '@/components/UploadCvsDialog.vue'
-import PickFromPoolDialog from '@/components/PickFromPoolDialog.vue'
-import AddEmployeeDialog from '@/components/AddEmployeeDialog.vue'
-import RejectApplicationDialog from '@/components/RejectApplicationDialog.vue'
-import { orderNewestFirst } from '@/lib/applicationQueries'
 import { useDialogStore } from '@/stores/dialogs'
 import JobStepper from '@/components/JobStepper.vue'
 import JobSetupTab from '@/components/job/JobSetupTab.vue'
 import JobActivityPanel from '@/components/JobActivityPanel.vue'
-import JobInterviewsPanel from '@/components/JobInterviewsPanel.vue'
+import JobCandidatesTab from '@/components/job/JobCandidatesTab.vue'
 import { missingRecordMessage } from '@/lib/missingRecord'
-import StatusDialog, { type OutreachApplication } from '@/components/StatusDialog.vue'
 import AfterFillCard from '@/components/AfterFillCard.vue'
-import type { SubStatusRow } from '@/lib/outreach'
-import {
-  STAGES,
-  STAGE_LABEL,
-  closureLine,
-  firstOpenStatus,
-  noStatusesHint,
-  stageName,
-  statusFilterGroups,
-  statusLabels,
-  type StageKey,
-} from '@/lib/stageStatuses'
-import { HIRE_NEEDS_OFFER, hasAcceptedOffer, setApplicationStatus } from '@/lib/applicationStatus'
+import { STAGES, STAGE_LABEL, stageName, type StageKey } from '@/lib/stageStatuses'
 import { LIST_PAGE } from '@/lib/pageAll'
-import { createRequestGate } from '@/lib/requestGate'
 import { useHiringLookupsStore } from '@/stores/hiringLookups'
-import { friendlyDetachError } from '@/lib/detachApplication'
 import {
   currentStep,
   friendlyJobsError,
@@ -53,8 +32,9 @@ import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
  * One approved role's workspace, in four tabs a recruiter works left to
  * right (plan 2026-11-30): Overview (status, next step, the candidates
  * waiting) · Setup (team → description → channels → promotion, one
- * checklist) · Candidates · Activity. The active tab is ?tab=; old tab ids
- * (board, applications, description, …) land on their new home.
+ * checklist) · Candidates (JobCandidatesTab: by stage, ?stage=) · Activity.
+ * The active tab is ?tab=; old tab ids (board, applications, description, …)
+ * land on their new home.
  */
 
 type Job = JobDetail
@@ -90,43 +70,23 @@ const auth = useAuthStore()
 const jobId = route.params.jobId as string
 
 const job = ref<Job | null>(null)
-const applications = ref<ApplicationRow[]>([])
 const lookups = useHiringLookupsStore()
 // The header numbers come from the database (opening_counts, 0097), not from
-// the page of rows loaded below; `matching` is how many rows the filter finds.
+// the Overview's bounded lists below.
 const counts = ref({ in_play: 0, hired: 0, total: 0 })
 const stageInPlay = ref<Record<string, number>>({})
-const matching = ref(0)
 const queueRows = ref<ApplicationRow[]>([])
 const hiredRows = ref<ApplicationRow[]>([])
-const loadingMore = ref(false)
-const listLoading = ref(false)
-const hasMore = computed(() => applications.value.length < matching.value)
 const channels = ref<ChannelLite[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const appError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
 const statusError = ref<string | null>(null)
-const busyId = ref<string | null>(null)
 const statusBusy = ref(false)
 
-const addCandidateDialog = ref<InstanceType<typeof AddCandidateDialog> | null>(null)
-const uploadCvsDialog = ref<InstanceType<typeof UploadCvsDialog> | null>(null)
-const pickFromPoolDialog = ref<InstanceType<typeof PickFromPoolDialog> | null>(null)
-const confirmHireDialog = ref<InstanceType<typeof AddEmployeeDialog> | null>(null)
-const rejectDialog = ref<InstanceType<typeof RejectApplicationDialog> | null>(null)
 const dialogs = useDialogStore()
 const activityPanel = ref<InstanceType<typeof JobActivityPanel> | null>(null)
-
-// Statuses (plan 054, every stage since plan 068): the lookup, the newest
-// event per application, the filters over the list, and the rows ticked for
-// a bulk set.
-const statusDialog = ref<InstanceType<typeof StatusDialog> | null>(null)
-const subStatusRows = computed<SubStatusRow[]>(() => lookups.statuses)
-const subStatusFilter = ref('')
-const selectedIds = ref<string[]>([])
-const outreachTarget = ref<ApplicationRow[]>([])
 
 const activeTab = computed<JobTabId>(() => {
   const raw = route.query.tab
@@ -143,34 +103,6 @@ const canEdit = computed(() => (job.value ? auth.can(job.value.company_id, 'jobs
 const canSource = computed(() => auth.isAdmin || auth.canAnywhere('candidates.source'))
 // A hint only: set_application_status decides (plan 068).
 const canReview = computed(() => (job.value ? auth.can(job.value.company_id, 'candidates.review') : false))
-const subStatusLabels = computed<Record<string, string>>(() => statusLabels(subStatusRows.value))
-const subStatusGroups = computed(() => statusFilterGroups(subStatusRows.value))
-// Every filter runs in the query (loadApplications), so the rows shown are the rows loaded.
-const visibleApplications = computed(() => applications.value)
-const selectedApplications = computed(() => applications.value.filter((a) => selectedIds.value.includes(a.id)))
-const outreachApplications = computed<OutreachApplication[]>(() =>
-  outreachTarget.value.map((a) => ({ id: a.id, full_name: a.candidate?.full_name ?? '—', stage_key: a.stage_key, sub_status_key: a.sub_status_key })),
-)
-
-function toggleSelected(id: string, checked: boolean): void {
-  selectedIds.value = checked ? [...new Set([...selectedIds.value, id])] : selectedIds.value.filter((x) => x !== id)
-}
-
-watch(subStatusFilter, () => void loadList())
-
-function openOutreach(rows: ApplicationRow[]): void {
-  outreachTarget.value = rows
-  statusDialog.value?.open()
-}
-
-async function onLogged(): Promise<void> {
-  selectedIds.value = []
-  await loadApplications()
-}
-// Candidates with an open application here — the pool picker's "In pipeline".
-const inPipeline = computed(() =>
-  applications.value.flatMap((a) => (a.candidate && a.in_play ? [a.candidate.id] : [])),
-)
 const hiredCount = computed(() => counts.value.hired)
 const activeCount = computed(() => counts.value.in_play)
 const actionQueue = computed(() => candidateQueue(queueRows.value))
@@ -225,11 +157,6 @@ function stageBadgeClass(stage: string, inPlay = true): string {
   return 'blue'
 }
 
-/** "Job closed — <reason> (<date>)" on a row its job's closing marked; its status is then locked. */
-function closureOf(a: ApplicationRow): string | null {
-  return closureLine(a.closed_at, a.closed_reason)
-}
-
 async function loadJob(): Promise<void> {
   error.value = null
   const { data, error: err } = await supabase
@@ -262,57 +189,9 @@ const APPLICATION_COLUMNS = `id, stage_key, sub_status_key, in_play, closed_at, 
        owner:people!applications_owner_id_fkey(full_name),
        employment_period:employment_periods!applications_employment_period_id_fkey(person_id)`
 
-/** One window of this job's applications; the status filter runs here, in the query. */
-async function fetchApplicationPage(from: number) {
-  let query = supabase.from('applications').select(APPLICATION_COLUMNS, { count: 'exact' }).eq('job_id', jobId)
-  if (subStatusFilter.value) query = query.eq('sub_status_key', subStatusFilter.value)
-  return orderNewestFirst(query).range(from, from + LIST_PAGE - 1)
-}
-
-// A newer list load (a filter change, an action) retires answers still on the way.
-const listGate = createRequestGate()
-
-/** Everything the page shows about applications: the list window, header counts, Overview lists. */
+/** The header counts and the Overview lists; the Candidates tab loads its own rows. */
 async function loadApplications(): Promise<void> {
-  await Promise.all([loadList(), loadCounts(), loadOverviewLists()])
-}
-
-/** First window of the list again (after a filter or a change). */
-async function loadList(): Promise<void> {
-  const ticket = listGate.next()
-  appError.value = null
-  loadingMore.value = false
-  listLoading.value = true
-  const page = await fetchApplicationPage(0)
-  if (!listGate.isCurrent(ticket)) return
-  listLoading.value = false
-  if (page.error) {
-    appError.value = 'Could not load applications. Check your access and connection.'
-    console.error('Applications load failed:', page.error.message)
-    return
-  }
-  applications.value = (page.data ?? []) as unknown as ApplicationRow[]
-  matching.value = page.count ?? applications.value.length
-  // A row that is no longer on this job leaves the selection with it.
-  selectedIds.value = selectedIds.value.filter((id) => applications.value.some((a) => a.id === id))
-}
-
-async function loadMoreApplications(): Promise<void> {
-  if (listLoading.value || loadingMore.value || !hasMore.value) return
-  const ticket = listGate.snapshot()
-  loadingMore.value = true
-  appError.value = null
-  const page = await fetchApplicationPage(applications.value.length)
-  if (!listGate.isCurrent(ticket)) return
-  loadingMore.value = false
-  if (page.error) {
-    appError.value = 'Could not load more applications. Check your connection and try again.'
-    console.error('Applications load-more failed:', page.error.message)
-    return
-  }
-  const rows = (page.data ?? []) as unknown as ApplicationRow[]
-  applications.value = [...applications.value, ...rows]
-  matching.value = page.count ?? matching.value
+  await Promise.all([loadCounts(), loadOverviewLists()])
 }
 
 /** Overview's action queue and hired list: their own bounded queries, not the paged list. */
@@ -328,7 +207,9 @@ async function loadOverviewLists(): Promise<void> {
       .limit(LIST_PAGE),
     supabase.from('applications').select(APPLICATION_COLUMNS).eq('job_id', jobId).eq('stage_key', 'hired').order('id').limit(LIST_PAGE),
   ])
+  appError.value = null
   if (queue.error || hired.error) {
+    appError.value = 'Could not load applications. Check your access and connection.'
     console.error('Overview lists load failed:', (queue.error ?? hired.error)?.message)
     return
   }
@@ -416,73 +297,6 @@ async function setStatus(to: string): Promise<void> {
 
 function onChannelsChanged(next: ChannelLite[]): void {
   channels.value = next
-}
-
-async function deleteApplication(app: ApplicationRow): Promise<void> {
-  if (!canReview.value || busyId.value) return
-  busyId.value = app.id
-  actionError.value = null
-  try {
-    const confirmed = await dialogs.confirmAction({
-      title: `Delete ${app.candidate?.full_name ?? 'this candidate'}'s application?`,
-      hint: `This permanently removes their application and its notes and stage history from ${job.value?.title ?? 'this job'}. Their candidate profile, other applications and any employee record will remain. This cannot be undone.`,
-      confirmLabel: 'Delete application',
-      danger: true,
-    })
-    if (!confirmed) return
-    const { error: err } = await supabase.rpc('delete_job_application', { p_application_id: app.id })
-    if (err) {
-      actionError.value = friendlyDetachError(err.message)
-      return
-    }
-    selectedIds.value = selectedIds.value.filter((id) => id !== app.id)
-    await loadApplications()
-  } catch {
-    actionError.value = 'Could not confirm deletion. Refresh the page before trying again.'
-  } finally {
-    busyId.value = null
-  }
-}
-
-/** A quick move (plan 075): the stage's first open status, through the one door. */
-async function moveTo(app: ApplicationRow, stageKey: StageKey): Promise<void> {
-  actionError.value = null
-  const target = firstOpenStatus(subStatusRows.value, stageKey)
-  if (!target) {
-    actionError.value = noStatusesHint(STAGE_LABEL[stageKey])
-    return
-  }
-  busyId.value = app.id
-  const result = await setApplicationStatus([app.id], target.key)
-  busyId.value = null
-  if (result.error) {
-    actionError.value = result.error
-    return
-  }
-  await loadApplications()
-}
-
-// The same dialog as the application page: a Rejected status, set through the one door.
-function reject(app: ApplicationRow): void {
-  rejectDialog.value?.open('reject', app.candidate?.full_name ?? '', [app.id], app.stage_key)
-}
-
-async function openConfirmHire(app: ApplicationRow): Promise<void> {
-  if (!job.value) return
-  actionError.value = null
-  // 0128: no hire without an accepted offer; say so before the form, not after it.
-  if (!(await hasAcceptedOffer(app.id))) {
-    actionError.value = HIRE_NEEDS_OFFER
-    return
-  }
-  void confirmHireDialog.value?.open({
-    applicationId: app.id,
-    candidateName: app.candidate?.full_name ?? '',
-    candidateEmail: app.candidate?.email ?? null,
-    candidatePhone: app.candidate?.phone ?? null,
-    jobTitle: job.value.title,
-    companyId: job.value.company_id,
-  })
 }
 
 async function onHired(): Promise<void> {
@@ -710,167 +524,27 @@ onMounted(async () => {
       <!-- Setup -->
       <JobSetupTab v-else-if="activeTab === 'setup'" :job="job" :can-edit="canEdit" @changed="loadJob" @channels="onChannelsChanged" />
 
-      <!-- Candidates: the applications list, then interviews and offers (one tab until the stage view lands) -->
-      <template v-else-if="activeTab === 'candidates'">
-      <div class="card applications-card">
-        <div class="card-head">
-          <div>
-            <h2>Applications</h2>
-            <p>Candidates moving through this job's pipeline.</p>
-          </div>
-          <div class="head-actions">
-            <button v-if="canReview" class="button secondary" type="button" :disabled="!selectedApplications.length" data-testid="log-outreach" @click="openOutreach(selectedApplications)">
-              Set status
-            </button>
-            <button v-if="canSource" class="button secondary" type="button" data-testid="source-from-pool" @click="pickFromPoolDialog?.open()">
-              Source from pool
-            </button>
-            <button class="button secondary" type="button" @click="addCandidateDialog?.open()">
-              Add candidate
-            </button>
-            <button class="button" type="button" @click="uploadCvsDialog?.open()">
-              Upload CVs
-            </button>
-          </div>
-        </div>
-        <p v-if="appError" class="error-note" role="alert" style="margin: 16px 24px">{{ appError }}</p>
-        <p v-if="actionError" class="error-note" role="alert" style="margin: 16px 24px">{{ actionError }}</p>
-        <div v-if="!counts.total" class="empty">No candidates yet. Add one to start the pipeline.</div>
-        <div v-else>
-          <div class="filter-row">
-            <label class="filter">
-              <span>Status</span>
-              <select v-model="subStatusFilter" data-testid="filter-sub-status">
-                <option value="">Any status</option>
-                <optgroup v-for="g in subStatusGroups" :key="g.stageKey" :label="g.stageLabel">
-                  <option v-for="s in g.options" :key="s.key" :value="s.key">{{ s.label }}</option>
-                </optgroup>
-              </select>
-            </label>
-            <span v-if="selectedIds.length" class="selection-note" data-testid="selection-count">{{ selectedIds.length }} selected</span>
-          </div>
-          <div v-if="!visibleApplications.length" class="empty">No applications match these filters.</div>
-          <div v-for="a in visibleApplications" :key="a.id" class="application-row">
-            <input
-              v-if="canReview"
-              class="select-app"
-              type="checkbox"
-              :disabled="Boolean(closureOf(a)) || a.stage_key === 'hired'"
-              :checked="selectedIds.includes(a.id)"
-              :aria-label="`Select ${a.candidate?.full_name ?? 'application'}`"
-              :data-testid="`select-app-${a.id}`"
-              @change="toggleSelected(a.id, ($event.target as HTMLInputElement).checked)"
-            />
-            <div class="row-text">
-              <router-link
-                class="candidate-link"
-                :to="canSource && a.candidate ? { name: 'candidate', params: { candidateId: a.candidate.id } } : { name: 'application', params: { applicationId: a.id } }"
-              >
-                <strong>{{ a.candidate?.full_name ?? '—' }}</strong>
-              </router-link>
-              <small>
-                {{ a.candidate?.email ?? '—' }}
-                <template v-if="a.source"> · via {{ a.source.label }}</template>
-                <template v-if="a.owner"> · {{ a.owner.full_name }}</template>
-                <template v-if="a.next_action"> · next: {{ a.next_action }}<template v-if="a.next_action_due"> by {{ a.next_action_due }}</template></template>
-              </small>
-            </div>
-            <span v-if="a.candidate?.do_not_contact" class="badge amber">Do not contact</span>
-            <span class="badge" :class="stageBadgeClass(a.stage_key, a.in_play)">{{ stageName(a.stage_key) }}</span>
-            <!-- Not a .badge: the E2E rows locate the stage badge by that class alone. -->
-            <span v-if="closureOf(a)" class="sub-badge" data-testid="closure-badge">{{ closureOf(a) }}</span>
-            <span v-else-if="a.sub_status_key && subStatusLabels[a.sub_status_key]" class="sub-badge" data-testid="sub-badge">{{ subStatusLabels[a.sub_status_key] }}</span>
-            <div class="row-actions">
-              <button
-                v-if="canReview"
-                class="button secondary small-btn delete-application"
-                type="button"
-                :disabled="busyId !== null"
-                :aria-label="`Delete application for ${a.candidate?.full_name ?? 'this candidate'}`"
-                :data-testid="`delete-application-${a.id}`"
-                @click="deleteApplication(a)"
-              >Delete application</button>
-              <button
-                v-if="canReview"
-                class="button secondary small-btn"
-                type="button"
-                :disabled="Boolean(closureOf(a)) || a.stage_key === 'hired'"
-                :title="closureOf(a) ? 'Reopen the job to set a status.' : undefined"
-                :data-testid="`log-outreach-${a.id}`"
-                @click="openOutreach([a])"
-              >
-                Set status
-              </button>
-              <router-link
-                v-if="a.stage_key === 'hired' && a.employment_period?.person_id"
-                class="button secondary small-btn"
-                :to="{ name: 'person', params: { personId: a.employment_period.person_id } }"
-              >
-                Open employee profile
-              </router-link>
-              <template v-else-if="a.in_play">
-                <button v-if="a.stage_key === 'screening'" class="button secondary small-btn" type="button" :disabled="busyId === a.id" @click="moveTo(a, 'interview')">
-                  Move to interview
-                </button>
-                <button v-if="a.stage_key === 'interview'" class="button secondary small-btn" type="button" :disabled="busyId === a.id" @click="moveTo(a, 'offer')">
-                  Prepare offer
-                </button>
-                <button v-if="a.stage_key === 'offer'" class="button secondary small-btn" type="button" :disabled="busyId === a.id" @click="openConfirmHire(a)">
-                  Confirm hire
-                </button>
-                <button class="button secondary small-btn" type="button" :disabled="busyId === a.id" @click="reject(a)">
-                  Reject
-                </button>
-              </template>
-            </div>
-          </div>
-          <div v-if="hasMore" class="load-more">
-            <span>Showing {{ applications.length }} of {{ matching }}</span>
-            <button class="button secondary" type="button" :disabled="loadingMore || listLoading" data-testid="load-more-applications" @click="loadMoreApplications">
-              {{ loadingMore ? 'Loading…' : 'Load more' }}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <JobInterviewsPanel :job-id="job.id" />
-      </template>
+      <!-- Candidates: one stage at a time -->
+      <JobCandidatesTab
+        v-else-if="activeTab === 'candidates'"
+        :job="job"
+        :can-review="canReview"
+        :can-source="canSource"
+        :stage-in-play="stageInPlay"
+        :hired-count="hiredCount"
+        :total="counts.total"
+        @changed="loadApplications"
+        @hired="onHired"
+      />
 
       <!-- Activity -->
       <JobActivityPanel v-else-if="activeTab === 'activity'" ref="activityPanel" :job-id="job.id" />
     </template>
 
-    <AddCandidateDialog
-      v-if="job"
-      ref="addCandidateDialog"
-      :job-id="job.id"
-      :company-id="job.company_id"
-      @created="loadApplications"
-    />
-    <UploadCvsDialog
-      v-if="job"
-      ref="uploadCvsDialog"
-      :job-id="job.id"
-      :company-id="job.company_id"
-      @created="loadApplications"
-    />
-    <PickFromPoolDialog
-      v-if="job"
-      ref="pickFromPoolDialog"
-      :job-id="job.id"
-      :company-id="job.company_id"
-      :job-title="job.title"
-      :in-pipeline="inPipeline"
-      @created="loadApplications"
-    />
-    <AddEmployeeDialog ref="confirmHireDialog" @created="onHired" />
-    <RejectApplicationDialog ref="rejectDialog" :rows="subStatusRows" @decided="loadApplications" />
-    <StatusDialog ref="statusDialog" :applications="outreachApplications" :rows="subStatusRows" @logged="onLogged" />
   </div>
 </template>
 
 <style scoped>
-.delete-application { color: var(--red); }
 .journey-focus { padding: 20px 24px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
 .journey-focus h2 { margin: 5px 0; }
 .journey-focus p, .journey-candidate p { margin: 6px 0; font-size: 12px; }
@@ -931,35 +605,6 @@ onMounted(async () => {
 .detail-grid dd { margin: 0; font-size: 12px; line-height: 1.6; }
 @media (max-width: 560px) { .detail-grid { grid-template-columns: 1fr; } }
 .stage-count { display: inline-block; margin-right: 10px; text-transform: capitalize; }
-.load-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px 24px;
-  color: var(--muted, #667085);
-}
-.application-row {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 15px 24px;
-  border-top: 1px solid #edf0eb;
-  flex-wrap: wrap;
-}
-.row-text { flex: 1; min-width: 220px; }
-.row-text strong { display: block; font-size: 12px; font-weight: 550; }
-.row-text small { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
-.candidate-link { text-decoration: none; color: inherit; }
-.candidate-link:hover strong { color: var(--green); text-decoration: underline; }
 .row-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 .small-btn { font-size: 11px; padding: 7px 11px; text-decoration: none; }
-.head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.filter-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 24px; border-top: 1px solid #edf0eb; background: #fafbf9; }
-.filter { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
-.filter select { border: 1px solid var(--line); background: #fff; padding: 7px 10px; font-size: 12px; color: var(--ink); }
-.selection-note { margin-left: auto; font-size: 11px; color: var(--muted); }
-.select-app { width: 15px; height: 15px; margin: 0; flex-shrink: 0; accent-color: var(--green); }
-.sub-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 550; background: #f0f1ef; color: var(--muted); white-space: nowrap; }
-.sub-badge.amber { background: #fbf1da; color: var(--amber); }
 </style>

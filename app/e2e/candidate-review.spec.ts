@@ -255,7 +255,9 @@ test('candidate page: files behind signed links, screening answers, decision, no
   expect(rejected?.next_action).toBe('Schedule interview')
 
   // Back on the job, the row shows the owner and the status.
-  await page.getByRole('link', { name: '← Back to the job' }).click()
+  // It lands on the Interview view; a rejected row waits under the collapsed "Closed" group.
+  await page.getByRole('link', { name: '← Back to candidates' }).click()
+  await page.getByTestId('closed-group').locator('summary').click()
   const jobRow = page.locator('.application-row', { hasText: CANDIDATE_NAME })
   await expect(jobRow).toContainText('Naum Simidjioski')
   await expect(jobRow.getByTestId('sub-badge')).toHaveText('Rejected by HR')

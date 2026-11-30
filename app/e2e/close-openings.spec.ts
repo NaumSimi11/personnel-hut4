@@ -172,8 +172,10 @@ test('an admin abandons an opening and deletes an empty one', async ({ page }) =
   expect(events?.every((e) => e.from_sub_status_key === e.to_sub_status_key)).toBe(true)
 
   // On the job, each row shows the closure where its status was, and its status is locked.
-  await page.goto(`/hiring/jobs/${busyJobId}?tab=applications`)
+  // Each row is in its stage's view, under the collapsed "Closed" group.
   for (const app of apps ?? []) {
+    await page.goto(`/hiring/jobs/${busyJobId}?tab=candidates&stage=${app.stage_key}`)
+    await page.getByTestId('closed-group').locator('summary').click()
     const row = page.locator('.application-row', { has: page.getByTestId(`log-outreach-${app.id}`) })
     const closure = row.getByTestId('closure-badge')
     await expect(closure).toContainText(`Job closed — ${REASON.replace(/\.$/, '')} (`)

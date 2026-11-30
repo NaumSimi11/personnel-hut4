@@ -61,9 +61,17 @@ describe('nextAction', () => {
   })
 })
 
-describe('nextAction on a job not open', () => {
+describe('nextAction on a ready job', () => {
+  it('offers the same steps as on an open job (Ready is live)', () => {
+    expect(nextAction({ ...base, jobStatus: 'ready', stage_key: 'screening' })).toEqual({ kind: 'invite', label: 'Invite to interview' })
+    expect(nextAction({ ...base, jobStatus: 'ready', stage_key: 'interview' })).toEqual({ kind: 'schedule', label: 'Schedule interview' })
+    expect(nextAction({ ...base, jobStatus: 'ready', stage_key: 'offer', offerAccepted: true })).toEqual({ kind: 'confirm', label: 'Confirm hire' })
+  })
+})
+
+describe('nextAction on a job not workable', () => {
   it('is null for every stage', () => {
-    for (const jobStatus of ['on_hold', 'closed'])
+    for (const jobStatus of ['on_hold', 'closed', 'filled', 'draft'])
       for (const stage_key of ['screening', 'interview', 'offer', 'hired'])
         expect(nextAction({ ...base, jobStatus, stage_key, offerAccepted: true, interviews: [{ status: 'completed' }] })).toBeNull()
   })

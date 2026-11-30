@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { linkedinHref } from '@/lib/linkedin'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
@@ -533,7 +533,10 @@ function friendlyReview(message: string): string {
 }
 
 onMounted(() => {
-  void load()
+  // "Make offer" on the job's Candidates tab lands here at #candidate-offer.
+  void load().then(() => {
+    if (route.hash) void nextTick(() => focusSection(route.hash.slice(1)))
+  })
   void loadReasonCodes()
   // The status and source lookups load once per session (the hiring lookups store).
   void lookups.ensure()
@@ -548,9 +551,9 @@ onMounted(() => {
     <template v-else-if="application">
       <router-link
         class="back-link"
-        :to="{ name: 'job', params: { jobId: application.job_id }, query: { tab: 'applications' } }"
+        :to="{ name: 'job', params: { jobId: application.job_id }, query: { tab: 'candidates', stage: application.stage_key } }"
       >
-        ← Back to the job
+        ← Back to candidates
       </router-link>
 
       <div class="page-head">
@@ -869,7 +872,7 @@ onMounted(() => {
       :reasons="reasonCodes"
     />
     <RejectApplicationDialog ref="rejectDialog" :rows="subStatusRows" @decided="load" />
-    <StatusDialog ref="statusDialog" :applications="outreachApplications" :rows="subStatusRows" @logged="load" />
+    <StatusDialog ref="statusDialog" :applications="outreachApplications" :rows="subStatusRows" :stage-key="application?.stage_key ?? ''" @logged="load" />
     <AddEmployeeDialog ref="confirmHireDialog" @created="load" />
   </div>
 </template>

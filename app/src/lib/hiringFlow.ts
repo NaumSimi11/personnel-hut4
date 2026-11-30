@@ -41,9 +41,12 @@ export function legacyTab(raw: string | undefined): JobTabId {
 
 export type NextAction = { kind: 'invite' | 'schedule' | 'offer' | 'confirm'; label: string } | null
 
+/** Job statuses candidates can be moved on: Ready already counts as live (outreach.ts LIVE_JOB_STATUSES). */
+const WORKABLE_JOB_STATUSES: ReadonlySet<string> = new Set(['ready', 'open'])
+
 /**
  * The single next step for a candidate, or null when there is none to take:
- * the job is not open, the application is out of play, an interview is booked
+ * the job is not ready or open, the application is out of play, an interview is booked
  * but not yet held, or the offer is not yet accepted.
  */
 export function nextAction(a: {
@@ -53,7 +56,7 @@ export function nextAction(a: {
   interviews: { status: 'scheduled' | 'completed' | 'cancelled' }[]
   offerAccepted: boolean
 }): NextAction {
-  if (!a.in_play || a.jobStatus !== 'open') return null
+  if (!a.in_play || !WORKABLE_JOB_STATUSES.has(a.jobStatus)) return null
   switch (a.stage_key) {
     case 'screening':
       return { kind: 'invite', label: 'Invite to interview' }

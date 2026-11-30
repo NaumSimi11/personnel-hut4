@@ -16,8 +16,9 @@ export default defineConfig({
   },
   server: {
     // The privileged auth endpoints (invite / reset / change password) live in
-    // ../server — same-origin in dev via this proxy.
-    proxy: { '/api': 'http://127.0.0.1:8787' },
+    // ../server — same-origin in dev via this proxy. E2E_API_PORT moves it for
+    // the local Playwright target (scripts/e2e-local.sh), clear of a dev server.
+    proxy: { '/api': `http://127.0.0.1:${process.env.E2E_API_PORT ?? 8787}` },
   },
   // Unit tests only — Playwright owns e2e/.
   test: { include: ['src/**/*.test.ts'] },

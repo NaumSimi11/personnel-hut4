@@ -2,10 +2,15 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from '@playwright/test'
 
+// E2E_TARGET=local (set by scripts/e2e-local.sh): a throwaway Supabase stack
+// in Docker, its values in the repo-root .env.e2e-local. Without it, the
+// suite targets the real project configured in .env.local, as before.
+const LOCAL_TARGET = process.env.E2E_TARGET === 'local'
+
 // E2E runs against the real Supabase project with a real test user; the
 // credentials live in the repo-root .env.local (gitignored), never here.
-function loadRootEnv(): Record<string, string> {
-  const raw = readFileSync(fileURLToPath(new URL('../.env.local', import.meta.url)), 'utf8')
+function loadRootEnv(file = '../.env.local'): Record<string, string> {
+  const raw = readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
   // Split on either line ending: a CRLF file would otherwise leave a trailing
   // "\r" on every value, which sign-in tolerates but exact DB lookups don't.
   return Object.fromEntries(
@@ -19,12 +24,27 @@ function loadRootEnv(): Record<string, string> {
   )
 }
 
-const env = loadRootEnv()
+const env = loadRootEnv(LOCAL_TARGET ? '../.env.e2e-local' : '../.env.local')
 process.env.TEST_USER_EMAIL = env.TEST_USER_EMAIL ?? ''
 process.env.TEST_USER_PASSWORD = env.TEST_USER_PASSWORD ?? ''
 // For test cleanup only (deleting the invited E2E account afterwards).
 process.env.SUPABASE_URL = env.SUPABASE_URL ?? ''
 process.env.SUPABASE_SECRET_KEY = env.SUPABASE_SECRET_KEY ?? ''
+
+const LOCAL_URL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
+if (LOCAL_TARGET) {
+  // The local target must never reach a hosted project, even when run without
+  // the script: both URLs have to be loopback.
+  for (const key of ['SUPABASE_URL', 'VITE_SUPABASE_URL'] as const) {
+    if (!LOCAL_URL.test(env[key] ?? '')) {
+      throw new Error(
+        `Refusing to run E2E_TARGET=local: ${key} in .env.e2e-local is ` +
+          `"${env[key] || 'unset'}", not http://127.0.0.1 or http://localhost. ` +
+          'Run ./scripts/e2e-local.sh, which writes it from the local stack.',
+      )
+    }
+  }
+}
 
 // The suite builds a service-key client — which bypasses row-level security —
 // and its teardown hard-deletes people. The only Supabase project configured
@@ -34,7 +54,7 @@ process.env.SUPABASE_SECRET_KEY = env.SUPABASE_SECRET_KEY ?? ''
 // test:e2e` has already removed people out from under someone using the app,
 // leaving notifications pointing at records that no longer exist. So the run
 // takes an explicit acknowledgement rather than a silent assumption.
-if ((env.E2E_ALLOW_PRODUCTION ?? '').trim().toLowerCase() !== 'true') {
+if (!LOCAL_TARGET && (env.E2E_ALLOW_PRODUCTION ?? '').trim().toLowerCase() !== 'true') {
   throw new Error(
     'Refusing to run E2E: these tests write to — and delete from — the live ' +
       `Supabase project (${env.SUPABASE_URL || 'SUPABASE_URL unset'}), which is ` +
@@ -45,24 +65,36 @@ if ((env.E2E_ALLOW_PRODUCTION ?? '').trim().toLowerCase() !== 'true') {
   )
 }
 
+// Local ports differ from the dev defaults (5199 / 8787) so a developer's dev
+// server — wired to production — is never picked up, and nothing is reused.
+const APP_PORT = LOCAL_TARGET ? 5299 : 5199
+const API_PORT = LOCAL_TARGET ? 8797 : 8787
+// Every local value goes to both servers explicitly (process env beats the
+// .env.local fallback in Vite and in server/src/env.ts).
+const serverEnv = LOCAL_TARGET
+  ? { ...env, PORT: String(API_PORT), E2E_API_PORT: String(API_PORT) }
+  : undefined
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 60000,
   workers: 1, // flows share one live database; keep them sequential
-  use: { baseURL: 'http://localhost:5199' },
+  use: { baseURL: `http://localhost:${APP_PORT}` },
   webServer: [
     {
-      command: 'npm run dev -- --port 5199 --strictPort',
-      url: 'http://localhost:5199/login',
-      reuseExistingServer: true,
+      command: `npm run dev -- --port ${APP_PORT} --strictPort`,
+      url: `http://localhost:${APP_PORT}/login`,
+      reuseExistingServer: !LOCAL_TARGET,
       timeout: 30000,
+      ...(serverEnv ? { env: serverEnv } : {}),
     },
     {
       // The privileged auth service (invite / reset / change password).
       command: 'npm run dev --prefix ../server',
-      url: 'http://127.0.0.1:8787/api/health',
-      reuseExistingServer: true,
+      url: `http://127.0.0.1:${API_PORT}/api/health`,
+      reuseExistingServer: !LOCAL_TARGET,
       timeout: 30000,
+      ...(serverEnv ? { env: serverEnv } : {}),
     },
   ],
 })

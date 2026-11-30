@@ -8,6 +8,13 @@
 -- admin renamed on Hiring -> Labels keeps its name, and running this twice
 -- changes nothing. "Withdrew" appears at three stages on purpose; Set status
 -- shows one stage at a time.
+--
+-- set_application_status and remove_sub_status swap a stored reason for the
+-- new status's label only while the reason still equals the OLD label
+-- (applications.rejected_reason / withdrawn_reason). Those reasons were stored
+-- as the raw key, so they are rewritten to the new label here; words somebody
+-- typed are left alone. The rewrite is app.relabel_stored_reasons(), so it can
+-- be tested and run again.
 
 begin;
 
@@ -39,5 +46,29 @@ update public.application_sub_statuses s
   ) v(key, label)
  where s.key = v.key
    and s.label = s.key;
+
+create or replace function app.relabel_stored_reasons() returns int
+language plpgsql security definer set search_path = public as $$
+declare v_a int; v_b int;
+begin
+  perform set_config('app.bulk_import', 'on', true);   -- no audit row or notification per row
+  update public.applications a
+     set rejected_reason = s.label
+    from public.application_sub_statuses s
+   where s.key = a.sub_status_key and s.label <> s.key
+     and lower(btrim(a.rejected_reason)) = lower(s.key) and a.rejected_reason <> s.label;
+  get diagnostics v_a = row_count;
+  update public.applications a
+     set withdrawn_reason = s.label
+    from public.application_sub_statuses s
+   where s.key = a.sub_status_key and s.label <> s.key
+     and lower(btrim(a.withdrawn_reason)) = lower(s.key) and a.withdrawn_reason <> s.label;
+  get diagnostics v_b = row_count;
+  perform set_config('app.bulk_import', 'off', true);
+  return v_a + v_b;
+end $$;
+revoke all on function app.relabel_stored_reasons() from public;
+
+select app.relabel_stored_reasons();
 
 commit;

@@ -25,6 +25,9 @@ export type ChannelLite = { channel_key: string; status: string; published_revis
 
 const PUBLISHED_STATUSES = new Set(['submitted', 'live', 'closing'])
 
+/** A job that is open (or was) counts as published even before a channel is recorded. */
+const PUBLISHED_JOB_STATUSES = new Set(['open', 'on_hold', 'filled', 'closed'])
+
 export function isPublished(channel: ChannelLite): boolean {
   return PUBLISHED_STATUSES.has(channel.status)
 }
@@ -38,7 +41,7 @@ export function currentStep(input: {
 }): StepId {
   if (input.hired > 0) return 'hire'
   if (input.applications > 0) return 'applications'
-  if (input.channels.some(isPublished)) return 'publish'
+  if (input.channels.some(isPublished) || PUBLISHED_JOB_STATUSES.has(input.status)) return 'publish'
   if (input.status !== 'draft') return 'job'
   return 'request'
 }

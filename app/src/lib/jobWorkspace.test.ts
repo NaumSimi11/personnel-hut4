@@ -23,6 +23,10 @@ describe('currentStep', () => {
     expect(currentStep({ status: 'ready', channels: [], applications: 0, hired: 0 })).toBe('job')
   })
 
+  it('treats an open job as at least published, even with no channel yet', () => {
+    expect(currentStep({ status: 'open', channels: [], applications: 0, hired: 0 })).toBe('publish')
+  })
+
   it('moves to "publish" once any channel is live or submitted', () => {
     expect(currentStep({ status: 'open', channels: [live], applications: 0, hired: 0 })).toBe('publish')
     expect(

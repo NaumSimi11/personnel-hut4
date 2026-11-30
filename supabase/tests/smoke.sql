@@ -5668,8 +5668,8 @@ insert into public.application_events (application_id, kind, body, created_at) v
   ('90000000-0000-0000-0000-00000000069b', 'note', 'Left a message.', (current_date - 30)::timestamptz + interval '12 hours');
 update public.applications set stage_key = 'interview' where id = '90000000-0000-0000-0000-000000000695';
 
--- 1. The vocabulary: HR's eighteen statuses (0098), in order, labelled by
--- their keys until HR names them, and the defaults the trigger and the stage give.
+-- 1. The vocabulary: HR's eighteen statuses (0098), in order, labelled in
+-- plain words (0137), and the defaults the trigger and the stage give.
 do $$
 begin
   assert (select count(*) from public.application_sub_statuses) = 23, 'HR''s eighteen statuses, the HM''s contact (0100), applied (0105), withdrawn and rejected at more stages (0112); shortlisted gone (0122)';
@@ -5681,7 +5681,7 @@ begin
           where stage_key = 'interview')
     = 'interview_to_schedule,interview_hr,interview_stakeholders,interview_task,rejected_by_hr,rejected_after_interview,withdrawn',
     'Interview, in order';
-  assert not exists (select 1 from public.application_sub_statuses where label <> key), 'every label is its key';
+  assert not exists (select 1 from public.application_sub_statuses where label = key and archived_at is null), 'no live status is labelled by its key (0137)';
   assert app.default_sub_status('screening', 'head_hunt') = 'sourced'
      and app.default_sub_status('screening', 'careers_page') = 'applied'
      and app.default_sub_status('screening', null) = 'sourced', 'at Screening a found candidate starts sourced, an applicant applied (0105)';
@@ -7917,7 +7917,7 @@ insert into public.applications (id, job_id, company_id, candidate_id, stage_key
   ('90000000-0000-0000-0000-0000000008a8', '70000000-0000-0000-0000-0000000008a3', '10000000-0000-0000-0000-00000000000b',
    '80000000-0000-0000-0000-0000000008a8', 'interview', 'withdrawn', null, 'Budget frozen for the year.', '{}'),
   ('90000000-0000-0000-0000-0000000008a9', '70000000-0000-0000-0000-0000000008a1', '10000000-0000-0000-0000-00000000000b',
-   '80000000-0000-0000-0000-0000000008a9', 'interview', 'rejected_by_hr', 'rejected_by_hr', null, '{}'),
+   '80000000-0000-0000-0000-0000000008a9', 'interview', 'rejected_by_hr', 'Rejected by HR', null, '{}'),
   ('90000000-0000-0000-0000-0000000008aa', '70000000-0000-0000-0000-0000000008a1', '10000000-0000-0000-0000-00000000000b',
    '80000000-0000-0000-0000-0000000008aa', 'interview', 'rejected_by_hr', 'Salary expectations far apart.', null, '{}'),
   ('90000000-0000-0000-0000-0000000008ab', '70000000-0000-0000-0000-0000000008a4', '10000000-0000-0000-0000-00000000000a',
@@ -7988,7 +7988,7 @@ begin
     'Contact in Future is a Screening status, so the application moved there';
   perform public.set_application_status(array['90000000-0000-0000-0000-0000000008a9',
                                               '90000000-0000-0000-0000-0000000008aa']::uuid[], 'unqualified', '', 'skills');
-  assert (select rejected_reason from public.applications where id = '90000000-0000-0000-0000-0000000008a9') = 'unqualified',
+  assert (select rejected_reason from public.applications where id = '90000000-0000-0000-0000-0000000008a9') = 'Unqualified',
     'a reason that was only the old status follows the new one';
   assert (select rejected_reason from public.applications where id = '90000000-0000-0000-0000-0000000008aa') = 'Salary expectations far apart.',
     'a reason in somebody''s own words stays';
@@ -8102,7 +8102,7 @@ begin
   end;
   update public.application_sub_statuses set label = 'Came to us' where key = 'sourced';
   assert app.default_sub_status('screening', 'head_hunt') = 'sourced', 'a rule key can still be renamed';
-  update public.application_sub_statuses set label = 'sourced' where key = 'sourced';
+  update public.application_sub_statuses set label = 'Sourced' where key = 'sourced';
 end $$;
 set app.test_uid = '00000000-0000-0000-0000-000000000005';
 set role authenticated;
@@ -8203,7 +8203,7 @@ begin
     perform public.remove_sub_status('sourced', null);
     raise exception 'FAIL: removed a status the rules name';
   exception when invalid_parameter_value then
-    if sqlerrm not like '%"sourced" is used by the pipeline''s own rules — rename it instead.%' then raise; end if;
+    if sqlerrm not like '%"Sourced" is used by the pipeline''s own rules — rename it instead.%' then raise; end if;
   end;
   begin
     perform public.remove_sub_status('zz_other_stakeholders', 'offer_made');
@@ -8818,7 +8818,7 @@ begin
     update public.application_sub_statuses set outcome = 'open' where key = 'rejected_by_hr';
     assert false, '0095-d: outcome change on a used status must be refused';
   exception when sqlstate '22023' then
-    assert sqlerrm = '"rejected_by_hr" is in use — its outcome cannot change.', 'message: ' || sqlerrm;
+    assert sqlerrm = '"Rejected by HR" is in use — its outcome cannot change.', 'message: ' || sqlerrm;
   end;
   update public.application_sub_statuses set outcome = 'rejected' where key = 'rejected_by_hr';
   -- a rule key cannot be retired
@@ -9646,7 +9646,7 @@ begin
     '0100: Hana says contact';
   perform public.hm_set_status('90000000-0000-0000-0000-000000000a01', 'do_not_contact');
   assert (select sub_status_key || '|' || in_play || '|' || withdrawn_reason from public.applications
-           where id = '90000000-0000-0000-0000-000000000a01') = 'do_not_contact|false|do_not_contact',
+           where id = '90000000-0000-0000-0000-000000000a01') = 'do_not_contact|false|Do not contact',
     '0100: then changes her mind to do_not_contact';
   perform public.hm_set_status('90000000-0000-0000-0000-000000000a01', 'contact_in_future');
   perform public.hm_set_status('90000000-0000-0000-0000-000000000a01', 'contact');
@@ -10287,9 +10287,9 @@ set app.test_uid = '';
 -- B1: a candidate can withdraw at Screening and at Offer, and be rejected at
 -- Offer, without the status moving the application to another stage.
 do $$ begin
-  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_screening') = 'screening/withdrew/withdrawn_screening',
+  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_screening') = 'screening/withdrew/Withdrew',
     '0112: Screening has a "withdrawn" status';
-  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_offer') = 'offer/withdrew/withdrawn_offer',
+  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_offer') = 'offer/withdrew/Withdrew',
     '0112: Offer has a "withdrawn" status';
   assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'rejected_at_offer') = 'offer/rejected/rejected_at_offer',
     '0112: Offer has a rejection status';

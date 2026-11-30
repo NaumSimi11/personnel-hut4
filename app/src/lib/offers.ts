@@ -82,6 +82,13 @@ export function termsFromOffer(raw: unknown): OfferTermsForm {
   }
 }
 
+/** The agreed start date in an offer's stored terms (offers.terms is jsonb), or nothing. */
+export function offerStartDate(terms: unknown): string | undefined {
+  if (!terms || typeof terms !== 'object') return undefined
+  const start = (terms as Record<string, unknown>).start_date
+  return typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : undefined
+}
+
 export type OfferAction = { to: string; label: string }
 
 export function offerActions(

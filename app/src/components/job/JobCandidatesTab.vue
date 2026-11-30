@@ -13,7 +13,7 @@ import ScheduleInterviewDialog from '@/components/ScheduleInterviewDialog.vue'
 import StatusDialog, { type OutreachApplication } from '@/components/StatusDialog.vue'
 import JobCandidateRow from '@/components/job/JobCandidateRow.vue'
 import { orderNewestFirst } from '@/lib/applicationQueries'
-import { HIRE_NEEDS_OFFER, hasAcceptedOffer, setApplicationStatus } from '@/lib/applicationStatus'
+import { HIRE_NEEDS_OFFER, acceptedOffer, setApplicationStatus } from '@/lib/applicationStatus'
 import { LIST_PAGE } from '@/lib/pageAll'
 import { createRequestGate } from '@/lib/requestGate'
 import { friendlyDetachError } from '@/lib/detachApplication'
@@ -213,7 +213,8 @@ async function onScheduled(warning: string | null): Promise<void> {
 async function openConfirmHire(app: CandidateRow): Promise<void> {
   actionError.value = null
   // 0128: no hire without an accepted offer; say so before the form, not after it.
-  if (!(await hasAcceptedOffer(app.id))) {
+  const offer = await acceptedOffer(app.id)
+  if (!offer) {
     actionError.value = HIRE_NEEDS_OFFER
     return
   }
@@ -224,6 +225,7 @@ async function openConfirmHire(app: CandidateRow): Promise<void> {
     candidatePhone: app.candidate?.phone ?? null,
     jobTitle: props.job.title,
     companyId: props.job.company_id,
+    startDate: offer.startDate, // the agreed start date, as on the application page
   })
 }
 

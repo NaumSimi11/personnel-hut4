@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OFFER_STAGES, offerActions, offerStage, offerTermsInput, termsFromOffer } from './offers'
+import { OFFER_STAGES, offerActions, offerStage, offerStartDate, offerTermsInput, termsFromOffer } from './offers'
 
 describe('offerTermsInput', () => {
   it('accepts salary, currency, pay basis, start date and employment type', () => {
@@ -143,5 +143,19 @@ describe('offerStage', () => {
 
   it('shows no chain for a status it does not recognise', () => {
     expect(offerStage('something_new')).toBeNull()
+  })
+})
+
+describe('offerStartDate', () => {
+  it('reads the agreed start date from stored terms', () => {
+    expect(offerStartDate({ salary: 42000, currency: 'EUR', start_date: '2026-12-30' })).toBe('2026-12-30')
+  })
+
+  it('gives nothing for missing, blank or malformed terms', () => {
+    expect(offerStartDate(null)).toBeUndefined()
+    expect(offerStartDate({})).toBeUndefined()
+    expect(offerStartDate({ start_date: '' })).toBeUndefined()
+    expect(offerStartDate({ start_date: 'next week' })).toBeUndefined()
+    expect(offerStartDate('2026-12-30')).toBeUndefined()
   })
 })

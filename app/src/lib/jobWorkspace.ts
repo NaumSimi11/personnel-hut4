@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
 
 /**
  * Pure logic for the job workspace (plan 017): the five-step journey, the
@@ -51,34 +50,6 @@ export function stepIndex(step: StepId): number {
 }
 
 // ------------------------------------------------------------ job lifecycle
-
-/** The order the status picker lists them in: the job's life, start to end. */
-const JOB_STATUS_ORDER = ['draft', 'ready', 'open', 'on_hold', 'filled', 'closed'] as const
-
-export type JobStatusOption = { to: string; label: string; disabled: boolean }
-
-/**
- * The job page's status picker (2026-10-08, HR: "move back to whatever, or
- * next"): every status but the current one, so a job can step back as well
- * as on — a filled job reopened for a second hire, a closed one revived.
- * Ready alone waits for a description, as it always has. The database's
- * stamps (opened_at, closed_at/by) follow whatever is picked.
- */
-/**
- * Where a job can move by hand. Ready waits for a description; Filled waits
- * until every position is hired (B7) — the last hire fills the job itself (0090).
- */
-export function jobStatusOptions(input: { status: string; hasDescription: boolean; hired?: number; headcount?: number }): JobStatusOption[] {
-  const stillOpen = Math.max(0, (input.headcount ?? 0) - (input.hired ?? 0))
-  return JOB_STATUS_ORDER.filter((s) => s !== input.status).map((s) => {
-    const label = JOB_STATUS_LABEL[s] ?? s
-    if (s === 'ready' && !input.hasDescription) return { to: s, label: `${label} (write the description first)`, disabled: true }
-    if (s === 'filled' && stillOpen > 0) {
-      return { to: s, label: `${label} (${stillOpen} of ${input.headcount} positions still open)`, disabled: true }
-    }
-    return { to: s, label, disabled: false }
-  })
-}
 
 export { jobHeadcount } from '@/lib/headcount'
 

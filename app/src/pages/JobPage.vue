@@ -9,6 +9,7 @@ import JobStepper from '@/components/JobStepper.vue'
 import JobSetupTab from '@/components/job/JobSetupTab.vue'
 import JobActivityPanel from '@/components/JobActivityPanel.vue'
 import JobCandidatesTab from '@/components/job/JobCandidatesTab.vue'
+import JobBackDialog from '@/components/job/JobBackDialog.vue'
 import { missingRecordMessage } from '@/lib/missingRecord'
 import AfterFillCard from '@/components/AfterFillCard.vue'
 import { STAGES, STAGE_LABEL, stageName, type StageKey } from '@/lib/stageStatuses'
@@ -25,7 +26,7 @@ import {
   type ChannelLite,
   type JobDetail,
 } from '@/lib/jobWorkspace'
-import { JOB_TABS, legacyTab, manualJobStatusOptions, type JobTabId } from '@/lib/hiringFlow'
+import { JOB_TABS, jobBackWaiting, legacyTab, manualJobStatusOptions, type JobBackTarget, type JobTabId } from '@/lib/hiringFlow'
 import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
 
 /**
@@ -123,9 +124,13 @@ const step = computed(() =>
 )
 
 // The status picker: only the moves made by hand (the job opens and fills
-// itself). Moves that need approval (back to Draft/Ready) are held back here
-// until their approval dialog exists (plan 2026-11-30, Task 7).
-const directStatusOptions = computed(() => (job.value ? manualJobStatusOptions(job.value.status).filter((o) => !o.needsApproval) : []))
+// itself). Back to Draft/Ready from a live job asks for approval (0138); while
+// one such ask waits, the picker offers only the direct moves.
+const pendingBack = ref<JobBackTarget | null>(null)
+const backDialog = ref<InstanceType<typeof JobBackDialog> | null>(null)
+const statusOptions = computed(() =>
+  job.value ? manualJobStatusOptions(job.value.status).filter((o) => !o.needsApproval || !pendingBack.value) : [],
+)
 const statusLabel = computed(() => (job.value ? (JOB_STATUS_LABEL[job.value.status] ?? job.value.status) : ''))
 const questionCount = computed(() => (job.value ? salvageQuestions(job.value.screening_questions).questions.length : 0))
 const statusChoice = ref('')
@@ -243,9 +248,34 @@ async function loadChannels(): Promise<void> {
   channels.value = (data ?? []) as ChannelLite[]
 }
 
+/** The move back to Draft/Ready waiting for its approval, if any (RLS: jobs.view). */
+async function loadPendingBack(): Promise<void> {
+  const { data, error: err } = await supabase
+    .from('job_status_requests')
+    .select('to_status')
+    .eq('job_id', jobId)
+    .eq('status', 'pending')
+    .maybeSingle()
+  if (err) {
+    console.error('Pending job status request load failed:', err.message)
+    return
+  }
+  pendingBack.value = (data?.to_status as JobBackTarget | undefined) ?? null
+}
+
+function onBackRequested(to: JobBackTarget): void {
+  pendingBack.value = to
+  statusChoice.value = ''
+}
+
 async function applyStatus(): Promise<void> {
   const to = statusChoice.value
-  if (!to) return
+  if (!to || !job.value) return
+  const option = statusOptions.value.find((o) => o.to === to)
+  if (option?.needsApproval) {
+    backDialog.value?.open(job.value.id, to as JobBackTarget)
+    return
+  }
   await setStatus(to)
   if (!statusError.value) statusChoice.value = ''
 }
@@ -343,7 +373,7 @@ function friendlyCandidatesError(message: string): string {
 onMounted(async () => {
   loading.value = true
   await loadJob()
-  if (job.value) await Promise.all([loadApplications(), loadChannels(), lookups.ensure()])
+  if (job.value) await Promise.all([loadApplications(), loadChannels(), loadPendingBack(), lookups.ensure()])
   loading.value = false
 })
 </script>
@@ -445,10 +475,10 @@ onMounted(async () => {
               <p>The job opens when its first listing goes live and fills itself with the last hire; it can pause or close without losing candidates.</p>
             </div>
             <div v-if="canEdit" class="row-actions">
-              <template v-if="directStatusOptions.length">
+              <template v-if="statusOptions.length">
                 <select v-model="statusChoice" class="status-picker" :disabled="statusBusy" aria-label="Change status" data-testid="job-status-picker">
                   <option value="">Change status…</option>
-                  <option v-for="o in directStatusOptions" :key="o.to" :value="o.to">{{ o.label }}</option>
+                  <option v-for="o in statusOptions" :key="o.to" :value="o.to">{{ o.label }}</option>
                 </select>
                 <button
                   class="button secondary small-btn"
@@ -474,6 +504,7 @@ onMounted(async () => {
               </button>
             </div>
           </div>
+          <p v-if="pendingBack" class="pending-back" data-testid="job-back-pending">{{ jobBackWaiting(pendingBack) }}</p>
           <p v-if="statusError" class="error-note" role="alert" style="margin: 16px 24px">{{ statusError }}</p>
           <div v-if="job.status === 'filled'" class="filled-note" data-testid="job-filled-note">
             <span>{{ filledNote(activeCount) }}</span>
@@ -539,6 +570,7 @@ onMounted(async () => {
 
       <!-- Activity -->
       <JobActivityPanel v-else-if="activeTab === 'activity'" ref="activityPanel" :job-id="job.id" />
+      <JobBackDialog ref="backDialog" @requested="onBackRequested" />
     </template>
 
   </div>
@@ -601,6 +633,7 @@ onMounted(async () => {
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; padding: 20px 24px 23px; margin: 0; }
 .status-picker { border: 1px solid var(--line); background: #fff; padding: 7px 10px; font-size: 12px; color: var(--ink); max-width: 100%; }
 .filled-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #eef3f8; font-size: 12px; }
+.pending-back { margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #fbf3e2; font-size: 12px; }
 .detail-grid dt { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
 .detail-grid dd { margin: 0; font-size: 12px; line-height: 1.6; }
 @media (max-width: 560px) { .detail-grid { grid-template-columns: 1fr; } }

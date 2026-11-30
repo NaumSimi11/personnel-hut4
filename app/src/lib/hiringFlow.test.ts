@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SubStatusRow } from './hiringLabels'
 import {
   JOB_TABS,
+  jobBackWaiting,
   legacyTab,
   manualJobStatusOptions,
   nextAction,
@@ -102,6 +103,13 @@ describe('stageStatusOptions', () => {
   })
   it('is empty for a stage with none', () => {
     expect(stageStatusOptions(rows, 'offer')).toEqual([])
+  })
+})
+
+describe('jobBackWaiting', () => {
+  it('names where the job is waiting to go', () => {
+    expect(jobBackWaiting('draft')).toBe('Waiting for approval: back to Draft')
+    expect(jobBackWaiting('ready')).toBe('Waiting for approval: back to Ready')
   })
 })
 

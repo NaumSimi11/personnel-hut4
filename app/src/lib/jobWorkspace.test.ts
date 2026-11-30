@@ -6,7 +6,6 @@ import {
   friendlyJobsError,
   friendlyRecruitmentError,
   jobHeadcount,
-  jobStatusOptions,
   promotionActions,
   salvageQuestions,
   screeningQuestionsInput,
@@ -51,39 +50,6 @@ describe('currentStep', () => {
 
   it('exposes the five prototype steps in order', () => {
     expect(JOB_STEPS.map((s) => s.id)).toEqual(['request', 'job', 'publish', 'applications', 'hire'])
-  })
-})
-
-describe('jobStatusOptions', () => {
-  it('offers every other status, so a job can move back or on', () => {
-    expect(jobStatusOptions({ status: 'open', hasDescription: true }).map((o) => o.to)).toEqual([
-      'draft',
-      'ready',
-      'on_hold',
-      'filled',
-      'closed',
-    ])
-    expect(jobStatusOptions({ status: 'filled', hasDescription: true }).map((o) => o.to)).toContain('open')
-  })
-
-  it('names each one the way the lists do', () => {
-    expect(jobStatusOptions({ status: 'closed', hasDescription: true }).find((o) => o.to === 'on_hold')?.label).toBe('On hold')
-  })
-
-  it('keeps Filled out of reach while positions are still open (B7)', () => {
-    const one = jobStatusOptions({ status: 'open', hasDescription: true, hired: 1, headcount: 2 }).find((o) => o.to === 'filled')
-    expect(one?.disabled).toBe(true)
-    expect(one?.label).toBe('Filled (1 of 2 positions still open)')
-    const none = jobStatusOptions({ status: 'open', hasDescription: true, hired: 0, headcount: 2 }).find((o) => o.to === 'filled')
-    expect(none?.label).toBe('Filled (2 of 2 positions still open)')
-    expect(jobStatusOptions({ status: 'open', hasDescription: true, hired: 2, headcount: 2 }).find((o) => o.to === 'filled')?.disabled).toBe(false)
-  })
-
-  it('keeps Ready out of reach until there is a description', () => {
-    const ready = jobStatusOptions({ status: 'draft', hasDescription: false }).find((o) => o.to === 'ready')
-    expect(ready?.disabled).toBe(true)
-    expect(ready?.label).toBe('Ready (write the description first)')
-    expect(jobStatusOptions({ status: 'draft', hasDescription: true }).find((o) => o.to === 'ready')?.disabled).toBe(false)
   })
 })
 

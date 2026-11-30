@@ -1,7 +1,7 @@
-/** A row of `my_approvals()` (0104) and the one line that sums it up. */
+/** A row of `my_approvals()` (0104, 0138) and the one line that sums it up. */
 export type ApprovalItem = {
   id: string
-  subject_type: 'request' | 'offer'
+  subject_type: 'request' | 'offer' | 'job_status'
   subject_id: string
   company: string
   position: number
@@ -21,6 +21,10 @@ export type ApprovalItem = {
     in_band?: boolean | null
     band_note?: string | null
     application_id?: string
+    // job_status (0138): a job going back to Draft or Ready
+    to_status?: 'draft' | 'ready'
+    job_id?: string
+    job_title?: string
   } | null
 }
 
@@ -37,6 +41,9 @@ export function approvalSummary(item: ApprovalItem): string {
     return [d.requester ? `requested by ${d.requester}` : null, d.headcount ? `headcount ${d.headcount}` : null, band(d.budget), d.reason || null]
       .filter(Boolean)
       .join(' · ')
+  }
+  if (item.subject_type === 'job_status') {
+    return [d.requester ? `requested by ${d.requester}` : null, d.reason || null].filter(Boolean).join(' · ')
   }
   const t = d.terms ?? {}
   return [

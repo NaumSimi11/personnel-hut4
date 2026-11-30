@@ -6226,7 +6226,10 @@ begin
             from public.jobs where id = '70000000-0000-0000-0000-000000000716'),
     'a stamp the writer supplied is kept as given';
   -- ...and the way out still clears it, whichever way the row arrived.
+  -- (0138: back to Draft goes through an approval, which sets this flag.)
+  perform set_config('app.job_lifecycle', 'on', true);
   update public.jobs set status = 'draft' where id = '70000000-0000-0000-0000-000000000716';
+  perform set_config('app.job_lifecycle', 'off', true);
   assert (select closed_at is null and closed_by is null from public.jobs where id = '70000000-0000-0000-0000-000000000716'),
     'leaving closed clears the stamp';
 end $$;

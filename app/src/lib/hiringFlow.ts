@@ -103,6 +103,13 @@ export function manualJobStatusOptions(status: string): ManualOption[] {
   }
 }
 
+export type JobBackTarget = 'draft' | 'ready'
+
+/** The Status card's line while a move back (0138) waits for its approval. */
+export function jobBackWaiting(to: JobBackTarget): string {
+  return `Waiting for approval: back to ${to === 'ready' ? 'Ready' : 'Draft'}`
+}
+
 // -------------------------------------------------------------------- setup
 
 export type SetupStepId = 'team' | 'description' | 'channels' | 'promotion'

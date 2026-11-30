@@ -19,6 +19,7 @@ const CANDIDATE_EMAIL = 'e2e-workspace-candidate@example.test'
 const REVIEWER_NAME = 'E2E Workspace Reviewer'
 const MANUAL_URL = 'https://jobs.example.test/workspace-role'
 const POST_URL = 'https://social.example.test/posts/123'
+const BACK_JOB_TITLE = 'E2E Job Back Role'
 
 function serviceClient() {
   const url = process.env.SUPABASE_URL ?? ''
@@ -44,6 +45,19 @@ async function cleanup(): Promise<void> {
   await db.from('candidates').delete().eq('email', CANDIDATE_EMAIL)
   await db.from('hiring_requests').delete().eq('title', REQUEST_TITLE)
   await db.from('people').delete().eq('full_name', REVIEWER_NAME)
+  await cleanupBackJob()
+}
+
+/** The back-to-Draft job: its asks cascade with it; the approval steps do not (no FK). */
+async function cleanupBackJob(): Promise<void> {
+  const db = serviceClient()
+  const { data: jobs } = await db.from('jobs').select('id').eq('title', BACK_JOB_TITLE)
+  const jobIds = (jobs ?? []).map((j) => j.id)
+  if (!jobIds.length) return
+  const { data: asks } = await db.from('job_status_requests').select('id').in('job_id', jobIds)
+  const askIds = (asks ?? []).map((q) => q.id)
+  if (askIds.length) await db.from('approval_tasks').delete().eq('subject_type', 'job_status').in('subject_id', askIds)
+  await db.from('jobs').delete().in('id', jobIds)
 }
 
 let reviewerId = ''
@@ -156,7 +170,12 @@ test('prepare job → describe → publish channels → promote → applications
   // An open job: the picker offers exactly the moves made by hand.
   await page.getByRole('tab', { name: 'Overview' }).click()
   await expect(page.getByTestId('job-status-text')).toHaveText('Status: Open')
-  await expect(page.getByTestId('job-status-picker').locator('option:not([value=""])')).toHaveText(['On hold', 'Closed'])
+  await expect(page.getByTestId('job-status-picker').locator('option:not([value=""])')).toHaveText([
+    'On hold',
+    'Closed',
+    'Back to Ready',
+    'Back to Draft',
+  ])
   await page.getByRole('tab', { name: 'Setup' }).click()
 
   const manual = page.locator('.channel-row', { hasText: 'Other platform' })
@@ -222,4 +241,44 @@ test('prepare job → describe → publish channels → promote → applications
   await expect(activity.filter({ hasText: 'Channel' }).first()).toBeVisible()
   await expect(activity.filter({ hasText: 'Promotion' }).first()).toBeVisible()
   await expect(activity.filter({ hasText: 'Application' }).first()).toBeVisible()
+})
+
+test('an open job goes back to Draft only through an approval', async ({ page }) => {
+  const db = serviceClient()
+  const { data: company } = await db.from('companies').select('id').eq('short_code', 'SNOW').single()
+  const { data: job, error } = await db
+    .from('jobs')
+    .insert({ company_id: company?.id ?? '', title: BACK_JOB_TITLE, status: 'open' })
+    .select('id')
+    .single()
+  if (error || !job) throw new Error(`Could not seed the open job: ${error?.message}`)
+
+  await page.goto('/login')
+  await page.locator('#email').fill(ADMIN_EMAIL)
+  await page.locator('#password').fill(ADMIN_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.waitForURL(/\/overview/)
+
+  await page.goto(`/hiring/jobs/${job.id}`)
+  await expect(page.getByTestId('job-status-text')).toHaveText('Status: Open')
+  await page.getByTestId('job-status-picker').selectOption({ label: 'Back to Draft' })
+  await page.getByTestId('job-status-apply').click()
+
+  const dialog = page.getByTestId('job-back-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByTestId('job-back-send')).toBeDisabled()
+  await dialog.getByTestId('job-back-reason').fill('The brief changed; rewrite it before it goes live again.')
+  await dialog.getByTestId('job-back-send').click()
+
+  await expect(page.getByTestId('job-back-pending')).toHaveText('Waiting for approval: back to Draft')
+  await expect(page.getByTestId('job-status-text')).toHaveText('Status: Open')
+  await expect(page.getByTestId('job-status-picker').locator('option:not([value=""])')).toHaveText(['On hold', 'Closed'])
+
+  // It holds after a reload: the ask is in the database, waiting on the request route.
+  await page.reload()
+  await expect(page.getByTestId('job-back-pending')).toHaveText('Waiting for approval: back to Draft')
+  const { data: ask } = await db.from('job_status_requests').select('id, status, to_status').eq('job_id', job.id).single()
+  expect(ask).toMatchObject({ status: 'pending', to_status: 'draft' })
+  const { data: steps } = await db.from('approval_tasks').select('status').eq('subject_type', 'job_status').eq('subject_id', ask?.id ?? '')
+  expect((steps ?? []).map((t) => t.status)).toEqual(['open'])
 })

@@ -140,11 +140,22 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await page.getByRole('link', { name: 'Hiring' }).click()
   const requestRow = page.locator('.request-row', { hasText: REQUEST_TITLE })
   await expect(requestRow).toBeVisible()
-  await requestRow.getByRole('button', { name: 'Prepare job' }).click()
+  const prepareBtn = requestRow.getByRole('button', { name: 'Prepare job' })
+  await expect(prepareBtn).toHaveClass(/\bbutton\b/)
+  await expect(prepareBtn).not.toHaveClass(/\bsecondary\b/)
+  await prepareBtn.click()
 
   await expect(page.getByRole('heading', { name: REQUEST_TITLE })).toBeVisible()
   // A prepared job starts as a draft (plan 017); publishing a channel opens it.
   await expect(page.locator('.page-head .badge')).toHaveText('draft')
+
+  // Once the job exists, the request row's Open job is the primary button too.
+  await page.getByRole('link', { name: 'Hiring' }).click()
+  const openBtn = page.locator('.request-row', { hasText: REQUEST_TITLE }).getByRole('button', { name: 'Open job' })
+  await expect(openBtn).toHaveClass(/\bbutton\b/)
+  await expect(openBtn).not.toHaveClass(/\bsecondary\b/)
+  await openBtn.click()
+  await expect(page.getByRole('heading', { name: REQUEST_TITLE })).toBeVisible()
 
   // Step 3: add the candidate; the application row appears at Screening / New.
   await page.getByRole('tab', { name: 'Applications' }).click()

@@ -510,7 +510,7 @@ onMounted(load)
             <div v-else-if="r.status === 'approved'" class="row-actions">
               <button
                 v-if="!jobFor(r)"
-                class="button secondary small-btn"
+                class="button small-btn"
                 type="button"
                 :disabled="busyId === r.id"
                 @click="prepareJob(r)"
@@ -519,7 +519,7 @@ onMounted(load)
               </button>
               <button
                 v-else
-                class="button secondary small-btn"
+                class="button small-btn"
                 type="button"
                 @click="openJob(jobFor(r)!.id)"
               >

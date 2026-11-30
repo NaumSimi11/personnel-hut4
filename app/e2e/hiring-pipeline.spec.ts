@@ -254,6 +254,9 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(page).toHaveURL(/stage=offer/)
   await expect(appRow.locator('.badge')).toHaveText('Offered')
   await expect(appRow.locator('.badge')).toHaveClass(/amber/)
+  // The Offer view row: the stage's first open status, and the accepted offer.
+  await expect(appRow.getByTestId('sub-badge')).toHaveText('Offer made')
+  await expect(appRow.getByTestId('row-offer')).toHaveText('Offer: accepted')
 
   // Step 5: confirm hire, keeping the prefilled name/position/start date.
   await appRow.getByRole('button', { name: 'Confirm hire' }).click()

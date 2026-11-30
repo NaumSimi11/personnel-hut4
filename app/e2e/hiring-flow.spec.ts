@@ -138,7 +138,16 @@ test('one candidate walks screening → interview → offer from the Candidates 
   await page.getByRole('link', { name: '← Back to candidates' }).click()
   await expect(page).toHaveURL(new RegExp(`/hiring/jobs/${jobId}\\?tab=candidates&stage=offer$`))
   await expect(page.getByTestId('stage-view-offer')).toHaveAttribute('aria-current', 'page')
-  await expect(page.locator('.application-row', { hasText: `${NAME_PREFIX}Ada` })).toBeVisible()
+  const offerRow = page.locator('.application-row', { hasText: `${NAME_PREFIX}Ada` })
+  await expect(offerRow).toBeVisible()
+
+  // No offer drafted yet: "Open offer" is the row's one primary, and it leads to the terms.
+  const primary = offerRow.locator('.button:not(.secondary)')
+  await expect(primary).toHaveCount(1)
+  await expect(primary).toHaveText('Open offer')
+  await offerRow.getByRole('link', { name: 'Open offer' }).click()
+  await expect(page).toHaveURL(/\/hiring\/applications\/[^/]+#candidate-offer$/)
+  await expect(page.locator('#candidate-offer')).toBeVisible()
 })
 
 test('invite then cancel keeps candidate under Interview', async ({ page }) => {

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import ApplicationInterviewsCard from '@/components/ApplicationInterviewsCard.vue'
 import { closureLine, stageName } from '@/lib/stageStatuses'
-import { currentOffer, nextInterview, rowNextAction, type CandidateRow } from '@/lib/candidateStages'
+import { currentOffer, nextInterview, offerLink, rowNextAction, type CandidateRow } from '@/lib/candidateStages'
 import { INTERVIEW_KINDS, type Criterion } from '@/lib/interviews'
 import { offerStatusLabel } from '@/lib/offers'
 import type { NextAction } from '@/lib/hiringFlow'
@@ -11,7 +11,9 @@ import type { NextAction } from '@/lib/hiringFlow'
  * One candidate on the job's Candidates tab (plan 2026-11-30, Task 5): who
  * they are and where they stand, ONE primary button for the next step
  * (nextAction), Reject beside it, and the rarer moves (Set status, Delete
- * application) under More. In the Interview and Offer views the row opens to
+ * application) under More. In the Offer view an "Open offer" link leads to
+ * the offer terms, primary while its next step is the viewer's (offerLink).
+ * In the Interview and Offer views the row opens to
  * the candidate's interviews, so marking one held and scoring happen in place.
  * The row only draws and asks; JobCandidatesTab does the work.
  */
@@ -22,6 +24,7 @@ const props = defineProps<{
   companyId: string
   criteria: Criterion[]
   canReview: boolean
+  canApproveOffer: boolean
   canSource: boolean
   statusLabel: string | null
   selected: boolean
@@ -46,6 +49,8 @@ const closure = computed(() => closureLine(props.app.closed_at, props.app.closed
 const action = computed(() => (props.canReview ? rowNextAction(props.app, props.jobStatus) : null))
 const booked = computed(() => nextInterview(props.app.interviews))
 const offer = computed(() => currentOffer(props.app.offers))
+// The Offer view's way to the offer: primary when its next step is this viewer's (offerLink).
+const openOffer = computed(() => offerLink(props.app, props.jobStatus, { review: props.canReview, approve: props.canApproveOffer }))
 const statusLocked = computed(() => Boolean(closure.value) || props.app.stage_key === 'hired')
 const kindLabel = (key: string) => INTERVIEW_KINDS.find((k) => k.key === key)?.label ?? key
 
@@ -102,6 +107,13 @@ function fromMenu(event: Event, then: () => void): void {
           class="button secondary small-btn"
           :to="{ name: 'person', params: { personId: app.employment_period.person_id } }"
         >Open employee profile</router-link>
+        <router-link
+          v-if="openOffer"
+          class="button small-btn"
+          :class="{ secondary: !openOffer.primary }"
+          :to="{ name: 'application', params: { applicationId: app.id }, hash: '#candidate-offer' }"
+          :data-testid="`open-offer-${app.id}`"
+        >Open offer</router-link>
         <button v-if="action" class="button small-btn" type="button" :disabled="busy" :data-testid="`next-${app.id}`" @click="emit('next', action)">
           {{ action.label }}
         </button>

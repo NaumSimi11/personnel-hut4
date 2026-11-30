@@ -26,7 +26,7 @@ import {
   type ChannelLite,
   type JobDetail,
 } from '@/lib/jobWorkspace'
-import { JOB_TABS, jobBackWaiting, legacyTab, manualJobStatusOptions, type JobBackTarget, type JobTabId } from '@/lib/hiringFlow'
+import { JOB_TABS, jobBackWaiting, legacyTab, liveChannelOnReadyJob, manualJobStatusOptions, type JobBackTarget, type JobTabId } from '@/lib/hiringFlow'
 import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
 
 /**
@@ -104,10 +104,13 @@ const canEdit = computed(() => (job.value ? auth.can(job.value.company_id, 'jobs
 const canSource = computed(() => auth.isAdmin || auth.canAnywhere('candidates.source'))
 // A hint only: set_application_status decides (plan 068).
 const canReview = computed(() => (job.value ? auth.can(job.value.company_id, 'candidates.review') : false))
+// A hint only: advance_offer decides who approves (0104 routes).
+const canApproveOffer = computed(() => (job.value ? auth.can(job.value.company_id, 'offer.approve') : false))
 const hiredCount = computed(() => counts.value.hired)
 const activeCount = computed(() => counts.value.in_play)
 const actionQueue = computed(() => candidateQueue(queueRows.value))
 const liveChannels = computed(() => channels.value.filter(isPublished).length)
+const liveChannelNote = computed(() => (job.value ? liveChannelOnReadyJob(job.value.status, channels.value) : null))
 // A draft role has nothing in it yet, and four tiles reading zero say so less
 // clearly than the status card above them already does.
 const hasNumbersWorthShowing = computed(
@@ -127,6 +130,11 @@ const step = computed(() =>
 // itself). Back to Draft/Ready from a live job asks for approval (0138); while
 // one such ask waits, the picker offers only the direct moves.
 const pendingBack = ref<JobBackTarget | null>(null)
+const pendingBackId = ref<string | null>(null)
+const pendingBackBy = ref<string | null>(null)
+const withdrawBackBusy = ref(false)
+// A hint only: cancel_job_back (0138) lets the requester or anyone with jobs.edit withdraw.
+const canWithdrawBack = computed(() => Boolean(pendingBackId.value) && (canEdit.value || pendingBackBy.value === auth.personId))
 const backDialog = ref<InstanceType<typeof JobBackDialog> | null>(null)
 const statusOptions = computed(() =>
   job.value ? manualJobStatusOptions(job.value.status).filter((o) => !o.needsApproval || !pendingBack.value) : [],
@@ -252,7 +260,7 @@ async function loadChannels(): Promise<void> {
 async function loadPendingBack(): Promise<void> {
   const { data, error: err } = await supabase
     .from('job_status_requests')
-    .select('to_status')
+    .select('id, to_status, requested_by')
     .eq('job_id', jobId)
     .eq('status', 'pending')
     .maybeSingle()
@@ -261,11 +269,35 @@ async function loadPendingBack(): Promise<void> {
     return
   }
   pendingBack.value = (data?.to_status as JobBackTarget | undefined) ?? null
+  pendingBackId.value = data?.id ?? null
+  pendingBackBy.value = data?.requested_by ?? null
 }
 
 function onBackRequested(to: JobBackTarget): void {
   pendingBack.value = to
   statusChoice.value = ''
+  void loadPendingBack()
+}
+
+/** Withdraw the move back still waiting for approval (cancel_job_back, 0138), then reload. */
+async function withdrawBack(): Promise<void> {
+  const id = pendingBackId.value
+  if (!id || !pendingBack.value) return
+  const ok = await dialogs.confirmAction({
+    title: `Withdraw the request to move this job back to ${pendingBack.value === 'ready' ? 'Ready' : 'Draft'}?`,
+    hint: 'The approvers will no longer see it. You can ask again later.',
+    confirmLabel: 'Withdraw request',
+  })
+  if (!ok) return
+  statusError.value = null
+  withdrawBackBusy.value = true
+  const { error: err } = await supabase.rpc('cancel_job_back', { p_request_id: id })
+  withdrawBackBusy.value = false
+  if (err) {
+    console.error('cancel_job_back failed:', err.message)
+    statusError.value = err.message
+  }
+  await Promise.all([loadJob(), loadPendingBack()])
 }
 
 async function applyStatus(): Promise<void> {
@@ -420,6 +452,7 @@ onMounted(async () => {
           <div class="eyebrow">Next action</div>
           <h2>{{ appError ? 'Candidate status unavailable' : actionQueue.length ? 'Keep candidates moving' : hiredCount ? 'Continue the hiring handoff' : job.status === 'draft' ? 'Prepare this role' : 'Find your next colleague' }}</h2>
           <p>{{ appError ? 'Reload the page to check candidate progress.' : actionQueue.length ? `${actionQueue.length} active candidates. Review due actions and assign an owner to each candidate.` : hiredCount ? 'Open a hired candidate to continue to their employee record and onboarding.' : job.status === 'draft' ? 'Write the description in Setup — the job becomes Ready when it\'s saved.' : 'Publish a channel under Setup, or add candidates directly under Candidates.' }}</p>
+          <p v-if="liveChannelNote" data-testid="live-channel-note">{{ liveChannelNote }}</p>
           <p v-if="['on_hold', 'closed', 'filled'].includes(job.status)">This role is {{ job.status.replace('_', ' ') }}. Review its status before starting new recruitment activity.</p>
           <small>Hiring manager: {{ job.hiring_manager?.full_name ?? 'Not assigned (set it in Setup)' }}<template v-if="job.request?.target_start_date"> &middot; Target start: {{ job.request.target_start_date }}</template></small>
         </div>
@@ -504,7 +537,17 @@ onMounted(async () => {
               </button>
             </div>
           </div>
-          <p v-if="pendingBack" class="pending-back" data-testid="job-back-pending">{{ jobBackWaiting(pendingBack) }}</p>
+          <p v-if="pendingBack" class="pending-back">
+            <span data-testid="job-back-pending">{{ jobBackWaiting(pendingBack) }}</span>
+            <button
+              v-if="canWithdrawBack"
+              class="button secondary small-btn"
+              type="button"
+              :disabled="withdrawBackBusy"
+              data-testid="job-back-withdraw"
+              @click="withdrawBack"
+            >Withdraw</button>
+          </p>
           <p v-if="statusError" class="error-note" role="alert" style="margin: 16px 24px">{{ statusError }}</p>
           <div v-if="job.status === 'filled'" class="filled-note" data-testid="job-filled-note">
             <span>{{ filledNote(activeCount) }}</span>
@@ -560,6 +603,7 @@ onMounted(async () => {
         v-else-if="activeTab === 'candidates'"
         :job="job"
         :can-review="canReview"
+        :can-approve-offer="canApproveOffer"
         :can-source="canSource"
         :stage-in-play="stageInPlay"
         :hired-count="hiredCount"
@@ -633,7 +677,7 @@ onMounted(async () => {
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; padding: 20px 24px 23px; margin: 0; }
 .status-picker { border: 1px solid var(--line); background: #fff; padding: 7px 10px; font-size: 12px; color: var(--ink); max-width: 100%; }
 .filled-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #eef3f8; font-size: 12px; }
-.pending-back { margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #fbf3e2; font-size: 12px; }
+.pending-back { margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #fbf3e2; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .detail-grid dt { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
 .detail-grid dd { margin: 0; font-size: 12px; line-height: 1.6; }
 @media (max-width: 560px) { .detail-grid { grid-template-columns: 1fr; } }

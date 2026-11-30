@@ -362,10 +362,10 @@ test.describe.serial('the whole hiring process', () => {
     await dialog.getByTestId('job-back-send').click()
     await expect(page.getByTestId('job-back-pending')).toHaveText('Waiting for approval: back to Draft')
 
-    // Whoever asked may not decide it (0138): the admin's My approvals does not list it.
+    // An admin may decide their own ask (0138, like decide_task), so it is listed for them too.
     await page.goto('/hiring?tab=approvals')
     await expect(page.getByRole('heading', { name: 'Waiting for you' })).toBeVisible()
-    await expect(page.locator('.approvals .item', { hasText: BACK_TITLE })).toHaveCount(0)
+    await expect(page.locator('.approvals .item', { hasText: BACK_TITLE })).toHaveCount(1)
 
     // The seeded hiring approver (jobs.approve) decides it, in a session of their own.
     const approverContext = await browser.newContext()
@@ -385,5 +385,12 @@ test.describe.serial('the whole hiring process', () => {
     await page.goto(`/hiring/jobs/${job.id}`)
     await expect(page.getByTestId('job-status-text')).toHaveText('Status: Draft')
     await expect(page.getByTestId('job-back-pending')).toHaveCount(0)
+
+    // Back in Draft with its description kept: Setup offers "Make the job Ready", no re-save needed.
+    await page.getByRole('tab', { name: 'Setup' }).click()
+    await page.getByTestId('make-job-ready').click()
+    await expect(page.getByTestId('make-job-ready')).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Overview' }).click()
+    await expect(page.getByTestId('job-status-text')).toHaveText('Status: Ready')
   })
 })

@@ -37,6 +37,7 @@ import { CANDIDATE_COLUMNS, keepSelected, splitClosed, stageFromQuery, stageView
 const props = defineProps<{
   job: JobDetail
   canReview: boolean
+  canApproveOffer: boolean
   canSource: boolean
   stageInPlay: Record<string, number>
   hiredCount: number
@@ -70,7 +71,7 @@ const rejectDialog = ref<InstanceType<typeof RejectApplicationDialog> | null>(nu
 const scheduleDialog = ref<InstanceType<typeof ScheduleInterviewDialog> | null>(null)
 const statusDialog = ref<InstanceType<typeof StatusDialog> | null>(null)
 
-const stage = computed<StageViewKey>(() => stageFromQuery(route.query.stage))
+const stage = computed<StageViewKey>(() => stageFromQuery(route.query.stage, route.query.tab))
 const views = computed(() => stageViews(props.stageInPlay, props.hiredCount))
 const split = computed(() => splitClosed(rows.value))
 const statusRows = computed(() => lookups.statuses)
@@ -329,6 +330,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
         :company-id="job.company_id"
         :criteria="criteria"
         :can-review="canReview"
+        :can-approve-offer="canApproveOffer"
         :can-source="canSource"
         :status-label="a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null"
         :selected="selectedIds.includes(a.id)"
@@ -354,6 +356,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
           :company-id="job.company_id"
           :criteria="criteria"
           :can-review="canReview"
+          :can-approve-offer="canApproveOffer"
           :can-source="canSource"
           :status-label="a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null"
           :selected="false"
@@ -378,7 +381,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
     <PickFromPoolDialog ref="pickFromPoolDialog" :job-id="job.id" :company-id="job.company_id" :job-title="job.title" :in-pipeline="inPipeline" @created="reload" />
     <AddEmployeeDialog ref="confirmHireDialog" @created="onHired" />
     <RejectApplicationDialog ref="rejectDialog" :rows="statusRows" @decided="reload" />
-    <StatusDialog ref="statusDialog" :applications="statusApplications" :rows="statusRows" :stage-key="stage" @logged="onStatusSet" />
+    <StatusDialog ref="statusDialog" :applications="statusApplications" :rows="statusRows" :stage-key="stage" :skip="job.skip_statuses ?? []" @logged="onStatusSet" />
     <ScheduleInterviewDialog ref="scheduleDialog" :application-id="scheduleFor" :company-id="job.company_id" @scheduled="onScheduled" />
   </div>
 </template>

@@ -4,6 +4,7 @@ import {
   currentOffer,
   keepSelected,
   nextInterview,
+  offerLink,
   rowNextAction,
   splitClosed,
   stageFromQuery,
@@ -26,6 +27,16 @@ describe('stageFromQuery', () => {
   it('falls back to screening on anything unknown', () => {
     expect(stageFromQuery('finished')).toBe('screening')
     expect(stageFromQuery('__proto__')).toBe('screening')
+  })
+  it('an old ?tab=interviews link opens the Interview view; other old tabs keep the default', () => {
+    expect(stageFromQuery(undefined, 'interviews')).toBe('interview')
+    expect(stageFromQuery(undefined, ['interviews'])).toBe('interview')
+    expect(stageFromQuery(undefined, 'applications')).toBe('screening')
+    expect(stageFromQuery(undefined, 'board')).toBe('screening')
+    expect(stageFromQuery(undefined, 'candidates')).toBe('screening')
+  })
+  it('an explicit ?stage= wins over the old tab', () => {
+    expect(stageFromQuery('offer', 'interviews')).toBe('offer')
   })
 })
 
@@ -103,5 +114,46 @@ describe('currentOffer', () => {
     expect(currentOffer([{ status: 'superseded', created_at: '2026-01-01' }, { status: 'extended', created_at: '2026-01-03' }])?.status).toBe('extended')
     expect(currentOffer([])).toBeNull()
     expect(currentOffer(null)).toBeNull()
+  })
+})
+
+describe('offerLink', () => {
+  const row = (offers: { status: string; created_at: string }[] | null, extra: Partial<{ stage_key: string; in_play: boolean }> = {}) => ({
+    stage_key: 'offer',
+    in_play: true,
+    offers,
+    ...extra,
+  })
+  const o = (status: string, created_at = '2026-11-01') => ({ status, created_at })
+  const reviewer = { review: true, approve: false }
+  const approver = { review: true, approve: true }
+
+  it('is the primary step while the offer still needs this viewer', () => {
+    expect(offerLink(row(null), 'open', reviewer)).toEqual({ primary: true })
+    expect(offerLink(row([]), 'open', reviewer)).toEqual({ primary: true })
+    for (const s of ['draft', 'approved', 'extended']) expect(offerLink(row([o(s)]), 'open', reviewer)).toEqual({ primary: true })
+    expect(offerLink(row([o('in_approval')]), 'ready', approver)).toEqual({ primary: true })
+  })
+  it('is secondary when the next move is someone else\'s or there is none', () => {
+    expect(offerLink(row([o('in_approval')]), 'open', reviewer)).toEqual({ primary: false })
+    for (const s of ['declined', 'withdrawn']) expect(offerLink(row([o(s)]), 'open', approver)).toEqual({ primary: false })
+    expect(offerLink(row([o('draft')]), 'open', { review: false, approve: false })).toEqual({ primary: false })
+  })
+  it('is secondary on a job that is not ready or open, or a row out of play', () => {
+    for (const s of ['draft', 'on_hold', 'closed', 'filled']) expect(offerLink(row([o('draft')]), s, approver)).toEqual({ primary: false })
+    expect(offerLink(row([o('draft')], { in_play: false }), 'open', approver)).toEqual({ primary: false })
+  })
+  it('is gone once the offer is accepted (Confirm hire is the step) and outside the Offer stage', () => {
+    expect(offerLink(row([o('extended', '2026-11-02'), o('accepted')]), 'open', approver)).toBeNull()
+    expect(offerLink(row([o('draft')], { stage_key: 'interview' }), 'open', approver)).toBeNull()
+    expect(offerLink(row([o('accepted')], { stage_key: 'hired' }), 'open', approver)).toBeNull()
+  })
+  it('never sits beside another primary: the row next step and a primary link do not coexist', () => {
+    for (const s of ['draft', 'in_approval', 'approved', 'extended', 'declined', 'withdrawn']) {
+      const r = row([o(s)])
+      const link = offerLink(r, 'open', approver)
+      const next = rowNextAction({ ...r, interviews: [] }, 'open')
+      expect(Boolean(next) && Boolean(link?.primary)).toBe(false)
+    }
   })
 })

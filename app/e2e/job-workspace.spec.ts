@@ -233,6 +233,12 @@ test('prepare job → describe → publish channels → promote → applications
   await page.goto(`/hiring/jobs/${jobId}?tab=board`)
   await expect(page.getByRole('tab', { name: /^Candidates/, selected: true })).toBeVisible()
   await expect(page.locator('.application-row', { hasText: CANDIDATE_NAME })).toBeVisible()
+  await expect(page.getByTestId('stage-view-screening')).toHaveAttribute('aria-current', 'page')
+
+  // An old Interviews link lands on Candidates, in the Interview view.
+  await page.goto(`/hiring/jobs/${jobId}?tab=interviews`)
+  await expect(page.getByRole('tab', { name: /^Candidates/, selected: true })).toBeVisible()
+  await expect(page.getByTestId('stage-view-interview')).toHaveAttribute('aria-current', 'page')
 
   // Activity — the trail covers the job, its channels, the promotion and the application.
   await page.getByRole('tab', { name: 'Activity' }).click()
@@ -281,4 +287,29 @@ test('an open job goes back to Draft only through an approval', async ({ page })
   expect(ask).toMatchObject({ status: 'pending', to_status: 'draft' })
   const { data: steps } = await db.from('approval_tasks').select('status').eq('subject_type', 'job_status').eq('subject_id', ask?.id ?? '')
   expect((steps ?? []).map((t) => t.status)).toEqual(['open'])
+
+  // Withdraw it (0138 cancel_job_back): the ask is cancelled, its step stops waiting.
+  await page.getByTestId('job-back-withdraw').click()
+  await page.getByTestId('dialog-confirm').click()
+  await expect(page.getByTestId('job-back-pending')).toHaveCount(0)
+  await expect(page.getByTestId('job-status-text')).toHaveText('Status: Open')
+  await expect(page.getByTestId('job-status-picker').locator('option:not([value=""])')).toHaveText([
+    'On hold',
+    'Closed',
+    'Back to Ready',
+    'Back to Draft',
+  ])
+  const { data: withdrawn } = await db.from('job_status_requests').select('status').eq('id', ask?.id ?? '').single()
+  expect(withdrawn?.status).toBe('cancelled')
+  const { data: after } = await db.from('approval_tasks').select('status').eq('subject_type', 'job_status').eq('subject_id', ask?.id ?? '')
+  expect((after ?? []).map((t) => t.status)).toEqual(['superseded'])
+
+  // A new ask is possible once the last one is withdrawn.
+  await page.getByTestId('job-status-picker').selectOption({ label: 'Back to Ready' })
+  await page.getByTestId('job-status-apply').click()
+  await dialog.getByTestId('job-back-reason').fill('Pause the listings while the team is reshuffled.')
+  await dialog.getByTestId('job-back-send').click()
+  await expect(page.getByTestId('job-back-pending')).toHaveText('Waiting for approval: back to Ready')
+  const { data: asks } = await db.from('job_status_requests').select('status').eq('job_id', job.id).order('created_at')
+  expect((asks ?? []).map((q) => q.status)).toEqual(['cancelled', 'pending'])
 })

@@ -1,4 +1,5 @@
-import { nextAction, type NextAction } from '@/lib/hiringFlow'
+import { jobIsWorkable, nextAction, type NextAction } from '@/lib/hiringFlow'
+import { offerNextStep } from '@/lib/offers'
 
 /**
  * The job's Candidates tab, one stage at a time (plan 2026-11-30, Task 5):
@@ -19,10 +20,17 @@ const STAGE_VIEW_LABEL: Readonly<Record<StageViewKey, string>> = {
 
 const isStageView = (raw: string): raw is StageViewKey => (STAGE_VIEW_KEYS as readonly string[]).includes(raw)
 
-/** ?stage= onto a stage view; missing or unknown is Screening. */
-export function stageFromQuery(raw: unknown): StageViewKey {
-  const first = Array.isArray(raw) ? raw[0] : raw
-  return typeof first === 'string' && isStageView(first) ? first : 'screening'
+const firstOf = (raw: unknown): unknown => (Array.isArray(raw) ? raw[0] : raw)
+
+/**
+ * ?stage= onto a stage view; missing or unknown is Screening. An old
+ * ?tab=interviews link (no stage) opens the Interview view; the other old
+ * tabs (applications, board) keep the default.
+ */
+export function stageFromQuery(raw: unknown, tab?: unknown): StageViewKey {
+  const first = firstOf(raw)
+  if (typeof first === 'string' && isStageView(first)) return first
+  return firstOf(tab) === 'interviews' ? 'interview' : 'screening'
 }
 
 export type StageView = { key: StageViewKey; label: string; count: number }
@@ -78,6 +86,34 @@ export function nextInterview<T extends { status: string; scheduled_at: string }
 export function currentOffer<T extends { status: string; created_at: string }>(offers: ReadonlyArray<T> | null): T | null {
   const list = offers ?? []
   return list.find((o) => o.status === 'accepted') ?? [...list].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null
+}
+
+/** The offer moves that wait on a reviewer (candidates.review), as in offerActions. */
+const REVIEWER_OFFER_STEPS: ReadonlySet<string> = new Set(['draft', 'approved', 'extended'])
+
+/**
+ * The Offer view's "Open offer" link, or null when there is no offer to work
+ * on here (not in the Offer stage, or the offer is accepted: Confirm hire is
+ * then the row's step). It is the row's primary button when the offer's next
+ * step (offerNextStep) is this viewer's to take on a workable job: making or
+ * moving it on as a reviewer, or deciding it as an approver while it is in
+ * approval. Otherwise it is a secondary link. It never competes with
+ * rowNextAction, which offers nothing in the Offer stage until acceptance.
+ */
+export function offerLink(
+  row: { stage_key: string; in_play: boolean; offers: ReadonlyArray<{ status: string; created_at: string }> | null },
+  jobStatus: string,
+  can: { review: boolean; approve: boolean },
+): { primary: boolean } | null {
+  if (row.stage_key !== 'offer') return null
+  const offers = row.offers ?? []
+  if (offers.some((o) => o.status === 'accepted')) return null
+  const offer = currentOffer(offers)
+  const actionable = row.in_play && jobIsWorkable(jobStatus)
+  if (!actionable) return { primary: false }
+  if (!offer) return { primary: can.review }
+  if (offerNextStep(offer.status) === null) return { primary: false }
+  return { primary: offer.status === 'in_approval' ? can.approve : can.review && REVIEWER_OFFER_STEPS.has(offer.status) }
 }
 
 /** A row of the Candidates tab, with its interviews and offers embedded (one query, bounded by the page). */

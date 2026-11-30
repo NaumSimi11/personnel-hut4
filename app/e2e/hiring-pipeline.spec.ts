@@ -3,9 +3,10 @@ import { expect, test } from '@playwright/test'
 
 /**
  * Hiring workspace part B: an approved request becomes a job, a candidate
- * moves through the pipeline stage by stage — each quick move sets the next
- * stage's first open status (plan 075: Screening → Interview → Offered →
- * Hired, through set_application_status) — and confirm hire turns them
+ * moves through the pipeline with each row's one next step (plan 2026-11-30:
+ * Invite to interview → schedule → mark held → Make offer → accepted offer →
+ * Confirm hire; each move sets the stage's first open status through
+ * set_application_status) — and confirm hire turns them
  * into an employee with an onboarding plan via the atomic `confirm_hire` RPC
  * (migration 0009). Runs against the live Supabase project; cleans up with
  * the secret key.
@@ -83,8 +84,17 @@ async function cleanup(): Promise<void> {
   if (candidateIds.length) {
     const { data: apps } = await db.from('applications').select('id').in('candidate_id', candidateIds)
     const appIds = (apps ?? []).map((a) => a.id)
-    if (appIds.length) await db.from('application_events').delete().in('application_id', appIds)
-    await db.from('applications').delete().in('candidate_id', candidateIds)
+    if (appIds.length) {
+      await drop('application_events', db.from('application_events').delete().in('application_id', appIds))
+      // Offers do not cascade with their application; their approval steps have no FK at all.
+      const { data: offers } = await db.from('offers').select('id').in('application_id', appIds)
+      const offerIds = (offers ?? []).map((o) => o.id)
+      if (offerIds.length) {
+        await drop('offer approval steps', db.from('approval_tasks').delete().eq('subject_type', 'offer').in('subject_id', offerIds))
+        await drop('offers', db.from('offers').delete().in('id', offerIds))
+      }
+    }
+    await drop('applications', db.from('applications').delete().in('candidate_id', candidateIds))
     await db.from('candidates').delete().in('id', candidateIds)
   }
 
@@ -95,10 +105,24 @@ async function cleanup(): Promise<void> {
   }
 
   // 4. jobs by title.
-  await db.from('jobs').delete().eq('title', REQUEST_TITLE)
+  await drop('jobs', db.from('jobs').delete().eq('title', REQUEST_TITLE))
 
   // 5. hiring_requests by title.
-  await db.from('hiring_requests').delete().eq('title', REQUEST_TITLE)
+  await drop('hiring_requests', db.from('hiring_requests').delete().eq('title', REQUEST_TITLE))
+}
+
+/** A date-time-local value for tomorrow at 10:00. */
+function tomorrowAtTen(): string {
+  const d = new Date(Date.now() + 86_400_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T10:00`
+}
+
+/** A date input value `days` from today (local date, as the date inputs read it). */
+function inDays(days: number): string {
+  const d = new Date(Date.now() + days * 86_400_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 test.beforeAll(async () => {
@@ -122,12 +146,22 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
 
   // Step 1: service-insert an already-approved request (service role bypasses
   // the decision-transition gate, same as the sibling hiring-requests spec).
+  // The request names where the hire works: confirm hire prefills it, and a hire needs one.
+  const { data: location, error: locationErr } = await db
+    .from('locations')
+    .select('id')
+    .eq('company_id', company!.id)
+    .order('name')
+    .limit(1)
+    .single()
+  expect(locationErr).toBeNull()
   const { error: insertErr } = await db.from('hiring_requests').insert({
     company_id: company!.id,
     title: REQUEST_TITLE,
     headcount: 1,
     status: 'approved',
     requested_by: null,
+    location_id: location!.id,
   })
   expect(insertErr).toBeNull()
 
@@ -137,7 +171,7 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await page.getByRole('button', { name: 'Sign in' }).click()
 
   // Step 2: the approved row shows Prepare job; clicking it lands on the job page.
-  await page.getByRole('link', { name: 'Hiring' }).click()
+  await page.getByRole('link', { name: 'Hiring', exact: true }).click()
   const requestRow = page.locator('.request-row', { hasText: REQUEST_TITLE })
   await expect(requestRow).toBeVisible()
   const prepareBtn = requestRow.getByRole('button', { name: 'Prepare job' })
@@ -150,14 +184,21 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(page.locator('.page-head .badge')).toHaveText('draft')
 
   // Once the job exists, the request row's Open job is the primary button too.
-  await page.getByRole('link', { name: 'Hiring' }).click()
+  await page.getByRole('link', { name: 'Hiring', exact: true }).click()
   const openBtn = page.locator('.request-row', { hasText: REQUEST_TITLE }).getByRole('button', { name: 'Open job' })
   await expect(openBtn).toHaveClass(/\bbutton\b/)
   await expect(openBtn).not.toHaveClass(/\bsecondary\b/)
   await openBtn.click()
+  await expect(page).toHaveURL(/\/hiring\/jobs\//)
   await expect(page.getByRole('heading', { name: REQUEST_TITLE })).toBeVisible()
 
-  // Step 3: add the candidate; the application row appears at Screening / New.
+  // Candidates move only on a Ready or Open job: saving the description makes the draft Ready.
+  await page.getByRole('tab', { name: 'Setup' }).click()
+  await page.locator('#job-description').fill('Run the pipeline from screening to hire.')
+  await page.getByRole('button', { name: 'Save description' }).click()
+  await expect(page.locator('.page-head .badge')).toHaveText('ready')
+
+  // Step 3: add the candidate; added by hand, the row appears at Screening / Sourced.
   await page.getByRole('tab', { name: 'Candidates' }).click()
   await page.getByRole('button', { name: 'Add candidate' }).click()
   await page.locator('#ac-name').fill(CANDIDATE_NAME)
@@ -167,15 +208,51 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   const appRow = page.locator('.application-row', { hasText: CANDIDATE_NAME })
   await expect(appRow).toBeVisible()
   await expect(appRow.locator('.badge')).toHaveText('Screening')
-  await expect(appRow.getByTestId('sub-badge')).toHaveText('New')
+  await expect(appRow.getByTestId('sub-badge')).toHaveText('Sourced')
 
-  // Step 4: advance Screening -> Interview -> Offered, each on its stage's first open status.
-  await appRow.getByRole('button', { name: 'Move to interview' }).click()
+  // Step 4: Invite to interview moves them to Interview / To schedule and opens the schedule form.
+  await appRow.getByRole('button', { name: 'Invite to interview' }).click()
+  const schedule = page.getByTestId('schedule-interview-dialog')
+  await expect(schedule).toBeVisible()
+  await expect(page).toHaveURL(/stage=interview/)
   await expect(appRow.locator('.badge')).toHaveText('Interview')
-  await expect(appRow.getByTestId('sub-badge')).toHaveText('interview_to_schedule')
-  await appRow.getByRole('button', { name: 'Prepare offer' }).click()
+  await expect(appRow.getByTestId('sub-badge')).toHaveText('To schedule')
+  await schedule.getByLabel('When').fill(tomorrowAtTen())
+  await schedule.getByRole('button', { name: 'Save interview' }).click()
+  await expect(schedule).toBeHidden()
+  await expect(appRow.getByTestId('row-interview')).toBeVisible()
+
+  // The interview is held: open the row, mark it completed; Make offer is the next step.
+  await appRow.getByRole('button', { name: /^Interviews/ }).click()
+  await page.locator('.row-detail').getByRole('button', { name: 'Mark completed' }).click()
+  const makeOffer = appRow.getByRole('button', { name: 'Make offer' })
+  await expect(makeOffer).toBeVisible()
+  await makeOffer.click()
+
+  // Make offer: Offered / Offer made, on the application's offer card.
+  await expect(page).toHaveURL(/\/hiring\/applications\/[^/]+#candidate-offer$/)
+  await expect(page.locator('.stage-badge')).toHaveText('Offered')
+  await expect(page.getByTestId('sub-badge')).toHaveText('Offer made')
+  const offer = page.locator('#candidate-offer .offer-card')
+  await offer.getByRole('button', { name: 'Draft offer' }).click()
+  await offer.locator('#offer-salary').fill('42000')
+  await offer.locator('#offer-currency').fill('EUR')
+  await offer.locator('#offer-basis').selectOption('annual')
+  // Starting today, so the new employee is active in the directory below.
+  await offer.locator('#offer-start').fill(inDays(0))
+  await offer.locator('#offer-type').selectOption('full_time')
+  await offer.getByRole('button', { name: 'Save terms' }).click()
+  await expect(offer.locator('.offer-head .badge')).toHaveText('draft')
+  await offer.getByRole('button', { name: 'Submit for approval' }).click()
+  await offer.getByRole('button', { name: 'Approve' }).click()
+  await offer.getByRole('button', { name: 'Mark as extended' }).click()
+  await offer.getByRole('button', { name: 'Candidate accepted' }).click()
+  await expect(offer.locator('.offer-head .badge')).toHaveText('accepted')
+
+  // Back on the job's Offer view, the accepted offer makes Confirm hire the next step.
+  await page.getByRole('link', { name: '← Back to candidates' }).click()
+  await expect(page).toHaveURL(/stage=offer/)
   await expect(appRow.locator('.badge')).toHaveText('Offered')
-  await expect(appRow.getByTestId('sub-badge')).toHaveText('To-be-Offered')
   await expect(appRow.locator('.badge')).toHaveClass(/amber/)
 
   // Step 5: confirm hire, keeping the prefilled name/position/start date.
@@ -186,6 +263,7 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(hire.getByRole('heading', { name: /Hired\. Employment recorded, the onboarding checklist started/ })).toBeVisible()
   await hire.getByRole('button', { name: 'Done' }).click()
 
+  await page.getByTestId('stage-view-hired').click()
   await expect(appRow.locator('.badge')).toHaveText('Hired')
   await expect(appRow.getByRole('link', { name: 'Open employee profile' })).toBeVisible()
 

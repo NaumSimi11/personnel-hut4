@@ -175,7 +175,7 @@ test('an admin abandons an opening and deletes an empty one', async ({ page }) =
   // Each row is in its stage's view, under the collapsed "Closed" group.
   for (const app of apps ?? []) {
     await page.goto(`/hiring/jobs/${busyJobId}?tab=candidates&stage=${app.stage_key}`)
-    await page.getByTestId('closed-group').locator('summary').click()
+    await page.getByTestId('closed-group').locator(':scope > summary').click()
     const row = page.locator('.application-row', { has: page.getByTestId(`log-outreach-${app.id}`) })
     const closure = row.getByTestId('closure-badge')
     await expect(closure).toContainText(`Job closed — ${REASON.replace(/\.$/, '')} (`)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OFFER_STAGES, offerActions, offerStage, offerStartDate, offerTermsInput, termsFromOffer } from './offers'
+import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerStartDate, offerTermsInput, termsFromOffer } from './offers'
 
 describe('offerTermsInput', () => {
   it('accepts salary, currency, pay basis, start date and employment type', () => {
@@ -157,5 +157,31 @@ describe('offerStartDate', () => {
     expect(offerStartDate({ start_date: '' })).toBeUndefined()
     expect(offerStartDate({ start_date: 'next week' })).toBeUndefined()
     expect(offerStartDate('2026-12-30')).toBeUndefined()
+  })
+})
+
+describe('offerNextStep', () => {
+  it('names the one move to highlight for each open status', () => {
+    expect(offerNextStep('draft')).toBe('in_approval')
+    expect(offerNextStep('in_approval')).toBe('approved')
+    expect(offerNextStep('approved')).toBe('extended')
+    expect(offerNextStep('extended')).toBe('accepted')
+  })
+
+  it('highlights nothing once the offer is answered or closed', () => {
+    for (const status of ['accepted', 'declined', 'withdrawn', 'something_new']) {
+      expect(offerNextStep(status)).toBeNull()
+    }
+  })
+
+  it('leaves one primary action at most, and none for someone who cannot take the step', () => {
+    const can = (caps: string[]) => (cap: string) => caps.includes(cap)
+    const primaries = (status: string, caps: string[]) =>
+      offerActions({ status, created_by: 'p' }, 'p', can(caps)).filter((a) => a.to === offerNextStep(status))
+    expect(primaries('draft', ['candidates.review']).map((a) => a.label)).toEqual(['Submit for approval'])
+    expect(primaries('in_approval', ['candidates.review', 'offer.approve']).map((a) => a.label)).toEqual(['Approve'])
+    expect(primaries('in_approval', ['candidates.review'])).toEqual([])
+    expect(primaries('approved', ['candidates.review']).map((a) => a.label)).toEqual(['Mark as extended'])
+    expect(primaries('extended', ['candidates.review']).map((a) => a.label)).toEqual(['Candidate accepted'])
   })
 })

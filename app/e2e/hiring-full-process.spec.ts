@@ -253,7 +253,7 @@ test.describe.serial('the whole hiring process', () => {
 
     await row.getByRole('button', { name: /^Interviews/ }).click()
     await page.locator('.row-detail').getByRole('button', { name: 'Mark completed' }).click()
-    await expect(row.locator('[data-testid^="next-"]')).toHaveText('Make offer')
+    await expectOnlyPrimary(row, 'Make offer')
   })
 
   test('5. Make offer → terms → approved in My approvals → extended → accepted on /offer/:token', async ({ browser }) => {
@@ -271,11 +271,11 @@ test.describe.serial('the whole hiring process', () => {
     await offer.locator('#offer-type').selectOption('full_time')
     await offer.getByRole('button', { name: 'Save terms' }).click()
     await expect(offer.locator('.offer-head .badge')).toHaveText('draft')
-    // The offer card highlights only Approve and Candidate accepted (ApplicationOfferCard);
-    // its draft step is the first of its actions instead.
-    await expect(offer.locator('.offer-body .actions button').first()).toHaveText('Submit for approval')
+    const offerActions = offer.locator('.offer-body .actions')
+    await expectOnlyPrimary(offerActions, 'Submit for approval')
     await offer.getByRole('button', { name: 'Submit for approval' }).click()
     await expect(offer.locator('.offer-head .badge')).toHaveText('in approval')
+    await expectOnlyPrimary(offerActions, 'Approve') // the admin holds offer.approve
 
     // The approval waits in My approvals.
     await page.goto('/hiring?tab=approvals')
@@ -286,8 +286,10 @@ test.describe.serial('the whole hiring process', () => {
 
     await page.goto(`/hiring/applications/${applicationId}#candidate-offer`)
     await expect(offer.locator('.offer-head .badge')).toHaveText('approved')
+    await expectOnlyPrimary(offerActions, 'Mark as extended')
     await offer.getByRole('button', { name: 'Mark as extended' }).click()
     await expect(offer.locator('.offer-head .badge')).toHaveText('extended')
+    await expectOnlyPrimary(offerActions, 'Candidate accepted')
 
     // Email is off locally: the link's token comes from the local database.
     const { data: sent, error } = await db

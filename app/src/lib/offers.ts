@@ -91,6 +91,22 @@ export function offerStartDate(terms: unknown): string | undefined {
 
 export type OfferAction = { to: string; label: string }
 
+const NEXT_STEP: Readonly<Record<string, string>> = {
+  draft: 'in_approval',
+  in_approval: 'approved',
+  approved: 'extended',
+  extended: 'accepted',
+}
+
+/**
+ * The one move the offer card highlights (the one-next-button rule): submit,
+ * approve, extend, then the candidate's yes. Null once the offer is answered
+ * or closed. Highlighted only when offerActions offers it to this person.
+ */
+export function offerNextStep(status: string): string | null {
+  return Object.hasOwn(NEXT_STEP, status) ? NEXT_STEP[status] : null
+}
+
 export function offerActions(
   offer: { status: string; created_by: string | null },
   personId: string | null,

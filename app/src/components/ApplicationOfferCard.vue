@@ -7,6 +7,7 @@ import { useDialogStore } from '@/stores/dialogs'
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
 import {
   offerActions,
+  offerNextStep,
   offerStatusLabel,
   offerTermsInput,
   termsFromOffer,
@@ -458,7 +459,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
           v-for="a in actionsFor(live)"
           :key="a.to"
           class="button small-btn"
-          :class="{ secondary: !['approved', 'accepted'].includes(a.to) }"
+          :class="{ secondary: a.to !== offerNextStep(live.status) }"
           type="button"
           :disabled="busy"
           @click="advance(live, a.to)"

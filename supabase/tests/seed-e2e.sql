@@ -10,7 +10,10 @@
 --   * E2E Admin: platform admin, the company's director, HR contact and
 --     General Administrator (TEST_USER_* in .env.e2e-local);
 --   * E2E Hiring Manager: a grant made from the "Hiring Manager" role;
---   * E2E Recruiter: a grant made from the "Recruiter" role.
+--   * E2E Recruiter: a grant made from the "Recruiter" role;
+--   * E2E Hiring Approver: a hand-made grant with jobs.approve (no system role
+--     carries it), so a step the requester may not decide has someone to
+--     decide it (e.g. a job going back to Draft, 0138).
 -- Hiring settings, pipeline templates, rejection reasons and the onboarding
 -- template are holding-wide defaults the migrations already insert.
 
@@ -24,7 +27,7 @@ declare
 begin
   select string_agg(e, ', ') into v_missing
     from unnest(array['e2e-admin@peopleos.test', 'e2e-hiring-manager@peopleos.test',
-                      'e2e-recruiter@peopleos.test']) e
+                      'e2e-recruiter@peopleos.test', 'e2e-approver@peopleos.test']) e
    where not exists (select 1 from auth.users u where u.email = e);
   if v_missing is not null then
     raise exception 'Auth users missing (run scripts/e2e-local-seed.mjs first): %', v_missing;
@@ -55,7 +58,8 @@ select v.id, u.id, v.full_name, v.email
   from (values
     ('00000000-0000-4000-8000-000000000101'::uuid, 'E2E Admin', 'e2e-admin@peopleos.test'),
     ('00000000-0000-4000-8000-000000000102'::uuid, 'E2E Hiring Manager', 'e2e-hiring-manager@peopleos.test'),
-    ('00000000-0000-4000-8000-000000000103'::uuid, 'E2E Recruiter', 'e2e-recruiter@peopleos.test')
+    ('00000000-0000-4000-8000-000000000103'::uuid, 'E2E Recruiter', 'e2e-recruiter@peopleos.test'),
+    ('00000000-0000-4000-8000-000000000104'::uuid, 'E2E Hiring Approver', 'e2e-approver@peopleos.test')
   ) as v(id, full_name, email)
   join auth.users u on u.email = v.email
 on conflict (id) do nothing;
@@ -71,6 +75,9 @@ values
    '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000021', 'full_time', 'active', date '2025-01-06'),
   ('00000000-0000-4000-8000-000000000203', '00000000-0000-4000-8000-000000000103',
    '00000000-0000-4000-8000-000000000002', 'Recruiter',
+   '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000021', 'full_time', 'active', date '2025-01-06'),
+  ('00000000-0000-4000-8000-000000000204', '00000000-0000-4000-8000-000000000104',
+   '00000000-0000-4000-8000-000000000002', 'Operations Director',
    '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000021', 'full_time', 'active', date '2025-01-06')
 on conflict (id) do nothing;
 
@@ -107,6 +114,17 @@ select g.id, pc.capability_key
   from public.access_grants g
   join public.preset_capabilities pc on pc.preset_id = g.source_preset_id
  where g.id in ('00000000-0000-4000-8000-000000000302', '00000000-0000-4000-8000-000000000303')
+on conflict do nothing;
+
+-- The approver's grant is made by hand: no system role carries jobs.approve.
+insert into public.access_grants (id, person_id, company_id, note)
+values ('00000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000104',
+        '00000000-0000-4000-8000-000000000002', 'E2E seed: hiring approver')
+on conflict (person_id, company_id) do nothing;
+
+insert into public.grant_capabilities (grant_id, capability_key)
+select '00000000-0000-4000-8000-000000000304', c
+  from unnest(array['jobs.view', 'jobs.approve', 'people.view']) c
 on conflict do nothing;
 
 -- Both grants must exist with permissions, or the roles were renamed.

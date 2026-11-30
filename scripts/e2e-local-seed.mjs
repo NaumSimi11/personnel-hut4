@@ -15,6 +15,7 @@ const E2E_USERS = [
   { email: 'e2e-admin@peopleos.test', name: 'E2E Admin' },
   { email: 'e2e-hiring-manager@peopleos.test', name: 'E2E Hiring Manager' },
   { email: 'e2e-recruiter@peopleos.test', name: 'E2E Recruiter' },
+  { email: 'e2e-approver@peopleos.test', name: 'E2E Hiring Approver' },
 ]
 
 function config() {

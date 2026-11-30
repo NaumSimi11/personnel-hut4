@@ -177,6 +177,24 @@ Rules: each stage shows only its own statuses, in plain words; one next
 button plus Reject per row; all work happens on the job page; the job status
 follows the work (only On hold and Closed by hand).
 
+*Status (30 Nov):* built on branch `feat/hiring-flow-in-order`, not released.
+- The job page has 4 tabs: Overview · Setup · Candidates · Activity. Board is gone.
+- Setup is a numbered checklist: Team → Description → Channels → Promotion
+  (optional). Saving the description makes a draft Ready; publishing a
+  channel opens the job.
+- Candidates is split by stage (Screening, Interview, Offer, Hired), with
+  one next button per row plus Reject. "Open offer" leads to the offer.
+- Statuses read in plain words, and Set status offers only the current
+  stage's statuses.
+- An open job goes back to Draft or Ready only with an approval (and the
+  ask can be withdrawn).
+- A Playwright test runs the whole process on a local stack.
+
+Open follow-ups:
+- Offer terms inline on the job page (next plan).
+- Ready counts as "live": a described Draft becomes Ready on save. Product
+  note for HR to confirm.
+
 ---
 
 ## Decided against

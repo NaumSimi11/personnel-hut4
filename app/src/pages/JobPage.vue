@@ -12,17 +12,11 @@ import RejectApplicationDialog from '@/components/RejectApplicationDialog.vue'
 import { orderNewestFirst } from '@/lib/applicationQueries'
 import { useDialogStore } from '@/stores/dialogs'
 import JobStepper from '@/components/JobStepper.vue'
-import ScreeningQuestionsEditor from '@/components/ScreeningQuestionsEditor.vue'
-import JobChannelsPanel from '@/components/JobChannelsPanel.vue'
-import JobPromotionPanel from '@/components/JobPromotionPanel.vue'
+import JobSetupTab from '@/components/job/JobSetupTab.vue'
 import JobActivityPanel from '@/components/JobActivityPanel.vue'
 import JobInterviewsPanel from '@/components/JobInterviewsPanel.vue'
-import { criteriaFor, criteriaInput, type Criterion } from '@/lib/interviews'
 import { missingRecordMessage } from '@/lib/missingRecord'
 import StatusDialog, { type OutreachApplication } from '@/components/StatusDialog.vue'
-import JobHiringManagerField from '@/components/JobHiringManagerField.vue'
-import JobPipelineBoard from '@/components/JobPipelineBoard.vue'
-import JobTeamCard from '@/components/JobTeamCard.vue'
 import AfterFillCard from '@/components/AfterFillCard.vue'
 import type { SubStatusRow } from '@/lib/outreach'
 import {
@@ -43,59 +37,27 @@ import { useHiringLookupsStore } from '@/stores/hiringLookups'
 import { friendlyDetachError } from '@/lib/detachApplication'
 import {
   currentStep,
+  friendlyJobsError,
   friendlyRecruitmentError,
   isPublished,
   filledNote,
   jobHeadcount,
-  jobStatusOptions,
   salvageQuestions,
-  screeningQuestionsInput,
   type ChannelLite,
-  type ScreeningQuestion,
+  type JobDetail,
 } from '@/lib/jobWorkspace'
+import { JOB_TABS, legacyTab, manualJobStatusOptions, type JobTabId } from '@/lib/hiringFlow'
+import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
 
 /**
- * One approved role's workspace (plan 017, blueprint §4): Overview (the
- * five-step journey, facts, pipeline counts, status actions) · Description
- * (+ screening questions) · Channels · Applications · Promotion · Activity.
- * The active tab is ?tab= so every panel is deep-linkable. Interviews & Offer
- * arrives with plan 018.
+ * One approved role's workspace, in four tabs a recruiter works left to
+ * right (plan 2026-11-30): Overview (status, next step, the candidates
+ * waiting) · Setup (team → description → channels → promotion, one
+ * checklist) · Candidates · Activity. The active tab is ?tab=; old tab ids
+ * (board, applications, description, …) land on their new home.
  */
 
-type TabId = 'overview' | 'description' | 'channels' | 'board' | 'applications' | 'interviews' | 'promotion' | 'activity'
-
-const TABS: { id: TabId; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'description', label: 'Description' },
-  { id: 'channels', label: 'Channels' },
-  { id: 'board', label: 'Board' },
-  { id: 'applications', label: 'Applications' },
-  { id: 'interviews', label: 'Interviews & Offer' },
-  { id: 'promotion', label: 'Promotion' },
-  { id: 'activity', label: 'Activity' },
-]
-
-type Job = {
-  id: string
-  title: string
-  description: string | null
-  description_revision: number
-  screening_questions: unknown
-  scorecard_criteria: unknown
-  status: string
-  company_id: string
-  custom: Record<string, unknown> | null
-  company: { name: string; short_code: string } | null
-  hiring_manager_id: string | null
-  hiring_manager: { full_name: string } | null
-  skip_statuses: string[]
-  request: {
-    title: string
-    headcount: number
-    target_start_date: string | null
-    hiring_manager: { full_name: string } | null
-  } | null
-}
+type Job = JobDetail
 
 type ApplicationRow = {
   id: string
@@ -149,22 +111,12 @@ const statusError = ref<string | null>(null)
 const busyId = ref<string | null>(null)
 const statusBusy = ref(false)
 
-const descriptionDraft = ref('')
-const questionsDraft = ref<ScreeningQuestion[]>([])
-const criteriaDraft = ref<Criterion[]>([])
-const descSaving = ref(false)
-const descError = ref<string | null>(null)
-const descSaved = ref(false)
-// Stored questions in an unrecognisable shape: never save over them.
-const questionsUnreadable = ref(false)
-
 const addCandidateDialog = ref<InstanceType<typeof AddCandidateDialog> | null>(null)
 const uploadCvsDialog = ref<InstanceType<typeof UploadCvsDialog> | null>(null)
 const pickFromPoolDialog = ref<InstanceType<typeof PickFromPoolDialog> | null>(null)
 const confirmHireDialog = ref<InstanceType<typeof AddEmployeeDialog> | null>(null)
 const rejectDialog = ref<InstanceType<typeof RejectApplicationDialog> | null>(null)
 const dialogs = useDialogStore()
-const channelsPanel = ref<InstanceType<typeof JobChannelsPanel> | null>(null)
 const activityPanel = ref<InstanceType<typeof JobActivityPanel> | null>(null)
 
 // Statuses (plan 054, every stage since plan 068): the lookup, the newest
@@ -176,13 +128,13 @@ const subStatusFilter = ref('')
 const selectedIds = ref<string[]>([])
 const outreachTarget = ref<ApplicationRow[]>([])
 
-const activeTab = computed<TabId>(() => {
+const activeTab = computed<JobTabId>(() => {
   const raw = route.query.tab
   const id = Array.isArray(raw) ? raw[0] : raw
-  return TABS.some((t) => t.id === id) ? (id as TabId) : 'overview'
+  return legacyTab(id ?? undefined)
 })
 
-function selectTab(id: TabId): void {
+function selectTab(id: JobTabId): void {
   router.replace({ query: { tab: id } })
 }
 
@@ -238,13 +190,12 @@ const step = computed(() =>
   }),
 )
 
-// The status picker (every other status, back or on) and what a filled job
-// still has in play (plan 070: the job fills itself; the rest wait for HR).
-const statusOptions = computed(() =>
-  job.value
-    ? jobStatusOptions({ status: job.value.status, hasDescription: (job.value.description ?? '').trim().length > 0, hired: hiredCount.value, headcount: headcount.value })
-    : [],
-)
+// The status picker: only the moves made by hand (the job opens and fills
+// itself). Moves that need approval (back to Draft/Ready) are held back here
+// until their approval dialog exists (plan 2026-11-30, Task 7).
+const directStatusOptions = computed(() => (job.value ? manualJobStatusOptions(job.value.status).filter((o) => !o.needsApproval) : []))
+const statusLabel = computed(() => (job.value ? (JOB_STATUS_LABEL[job.value.status] ?? job.value.status) : ''))
+const questionCount = computed(() => (job.value ? salvageQuestions(job.value.screening_questions).questions.length : 0))
 const statusChoice = ref('')
 const headcount = computed(() => (job.value ? jobHeadcount(job.value) : 1))
 const atOfferCount = computed(() => stageInPlay.value.offer ?? 0)
@@ -303,23 +254,6 @@ async function loadJob(): Promise<void> {
     return
   }
   job.value = data as Job
-  descriptionDraft.value = data.description ?? ''
-  const salvaged = salvageQuestions(data.screening_questions)
-  questionsDraft.value = salvaged.questions
-  questionsUnreadable.value = salvaged.lossy
-  criteriaDraft.value = criteriaFor(data.scorecard_criteria)
-}
-
-function updateCriterion(index: number, patch: Partial<Criterion>): void {
-  criteriaDraft.value = criteriaDraft.value.map((c, i) => (i === index ? { ...c, ...patch } : c))
-}
-
-function addCriterion(): void {
-  criteriaDraft.value = [...criteriaDraft.value, { id: crypto.randomUUID(), label: '' }]
-}
-
-function removeCriterion(index: number): void {
-  criteriaDraft.value = criteriaDraft.value.filter((_, i) => i !== index)
 }
 
 const APPLICATION_COLUMNS = `id, stage_key, sub_status_key, in_play, closed_at, closed_reason, received_at, employment_period_id, next_action, next_action_due, source_key,
@@ -428,54 +362,6 @@ async function loadChannels(): Promise<void> {
   channels.value = (data ?? []) as ChannelLite[]
 }
 
-/** Saving bumps the revision so published listings can tell they are stale. */
-async function saveDescription(): Promise<void> {
-  if (!job.value) return
-  descError.value = null
-  descSaved.value = false
-  if (questionsUnreadable.value) {
-    descError.value = 'The stored screening questions are in an unexpected format; saving would erase them. Ask an admin to repair them first.'
-    return
-  }
-  const parsed = screeningQuestionsInput.safeParse(questionsDraft.value)
-  if (!parsed.success) {
-    descError.value = parsed.error.issues[0]?.message ?? 'Check the screening questions.'
-    return
-  }
-  const criteria = criteriaInput.safeParse(criteriaDraft.value)
-  if (!criteria.success) {
-    descError.value = criteria.error.issues[0]?.message ?? 'Check the scorecard criteria.'
-    return
-  }
-  descSaving.value = true
-  const revision = job.value.description_revision + 1
-  const { data, error: err } = await supabase
-    .from('jobs')
-    .update({
-      description: descriptionDraft.value,
-      screening_questions: parsed.data,
-      scorecard_criteria: criteria.data,
-      description_revision: revision,
-    })
-    .eq('id', job.value.id)
-    .select('id')
-    .maybeSingle()
-  descSaving.value = false
-  // Zero rows back means RLS refused the write (a grant revoked since the page loaded).
-  if (err || !data) {
-    descError.value = friendlyJobsError(err?.message ?? 'row-level security')
-    return
-  }
-  job.value = {
-    ...job.value,
-    description: descriptionDraft.value,
-    screening_questions: parsed.data,
-    description_revision: revision,
-  }
-  questionsDraft.value = parsed.data
-  descSaved.value = true
-}
-
 async function applyStatus(): Promise<void> {
   const to = statusChoice.value
   if (!to) return
@@ -530,10 +416,6 @@ async function setStatus(to: string): Promise<void> {
 
 function onChannelsChanged(next: ChannelLite[]): void {
   channels.value = next
-}
-
-async function onJobOpened(): Promise<void> {
-  await loadJob()
 }
 
 async function deleteApplication(app: ApplicationRow): Promise<void> {
@@ -639,11 +521,6 @@ async function removeJob(): Promise<void> {
   void router.push({ name: 'hiring', query: { tab: 'openings' } })
 }
 
-function friendlyJobsError(message: string): string {
-  if (/row-level security/.test(message)) return 'This change needs jobs.edit in this company.'
-  return message
-}
-
 function friendlyCandidatesError(message: string): string {
   if (/row-level security/.test(message)) return 'This action needs candidates.review in this company.'
   return friendlyRecruitmentError(message)
@@ -680,7 +557,7 @@ onMounted(async () => {
 
       <div class="tabs" role="tablist" aria-label="Job workspace">
         <button
-          v-for="tab in TABS"
+          v-for="tab in JOB_TABS"
           :key="tab.id"
           class="tab"
           :class="{ active: activeTab === tab.id }"
@@ -690,7 +567,7 @@ onMounted(async () => {
           @click="selectTab(tab.id)"
         >
           {{ tab.label }}
-          <span v-if="tab.id === 'applications' && counts.total" class="count">{{ counts.total }}</span>
+          <span v-if="tab.id === 'candidates' && counts.total" class="count">{{ counts.total }}</span>
         </button>
       </div>
 
@@ -698,24 +575,16 @@ onMounted(async () => {
         <div>
           <div class="eyebrow">Next action</div>
           <h2>{{ appError ? 'Candidate status unavailable' : actionQueue.length ? 'Keep candidates moving' : hiredCount ? 'Continue the hiring handoff' : job.status === 'draft' ? 'Prepare this role' : 'Find your next colleague' }}</h2>
-          <p>{{ appError ? 'Reload the page to check candidate progress.' : actionQueue.length ? `${actionQueue.length} active candidates. Review due actions and assign an owner to each candidate.` : hiredCount ? 'Open a hired candidate to continue to their employee record and onboarding.' : job.status === 'draft' ? 'Complete the description, then mark the role ready from Overview.' : 'Review your channels or add candidates directly to the role.' }}</p>
+          <p>{{ appError ? 'Reload the page to check candidate progress.' : actionQueue.length ? `${actionQueue.length} active candidates. Review due actions and assign an owner to each candidate.` : hiredCount ? 'Open a hired candidate to continue to their employee record and onboarding.' : job.status === 'draft' ? 'Write the description in Setup — the job becomes Ready when it\'s saved.' : 'Publish a channel under Setup, or add candidates directly under Candidates.' }}</p>
           <p v-if="['on_hold', 'closed', 'filled'].includes(job.status)">This role is {{ job.status.replace('_', ' ') }}. Review its status before starting new recruitment activity.</p>
-          <small><JobHiringManagerField
-            :job-id="job.id"
-            :company-id="job.company_id"
-            :hiring-manager-id="job.hiring_manager_id"
-            :hiring-manager-name="job.hiring_manager?.full_name ?? null"
-            :can-edit="canEdit"
-            @changed="loadJob"
-          /><template v-if="job.request?.target_start_date"> &middot; Target start: {{ job.request.target_start_date }}</template></small>
+          <small>Hiring manager: {{ job.hiring_manager?.full_name ?? 'Not assigned (set it in Setup)' }}<template v-if="job.request?.target_start_date"> &middot; Target start: {{ job.request.target_start_date }}</template></small>
         </div>
-        <button class="button" type="button" @click="selectTab(actionQueue.length || hiredCount ? 'applications' : job.status === 'draft' ? 'description' : 'channels')">{{ actionQueue.length || hiredCount ? 'View candidates' : job.status === 'draft' ? 'Review description' : 'Review channels' }}</button>
+        <button class="button" type="button" @click="selectTab(actionQueue.length || hiredCount ? 'candidates' : 'setup')">{{ actionQueue.length || hiredCount ? 'View candidates' : 'Go to Setup' }}</button>
       </section>
 
       <!-- Overview -->
       <div v-if="activeTab === 'overview'">
         <AfterFillCard v-if="job.status === 'filled'" :job-id="job.id" :can-review="canReview" @changed="loadApplications()" />
-        <JobTeamCard :job-id="job.id" :can-edit="canEdit" />
         <section class="card journey-queue" aria-label="Candidate next actions">
           <div class="card-head"><div><h2>Candidate next actions</h2><p>Due dates first. Open a candidate to review, interview, or agree an offer.</p></div></div>
           <p v-if="appError" class="error-note" role="alert">{{ appError }}</p>
@@ -758,23 +627,25 @@ onMounted(async () => {
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>Status</h2>
-              <p>A job opens when its listing goes live; it can pause or close without losing candidates.</p>
+              <h2 data-testid="job-status-text">Status: {{ statusLabel }}</h2>
+              <p>The job opens when its first listing goes live and fills itself with the last hire; it can pause or close without losing candidates.</p>
             </div>
             <div v-if="canEdit" class="row-actions">
-              <select v-model="statusChoice" class="status-picker" :disabled="statusBusy" aria-label="Change status" data-testid="job-status-picker">
-                <option value="">Change status…</option>
-                <option v-for="o in statusOptions" :key="o.to" :value="o.to" :disabled="o.disabled">{{ o.label }}</option>
-              </select>
-              <button
-                class="button secondary small-btn"
-                type="button"
-                :disabled="statusBusy || !statusChoice"
-                data-testid="job-status-apply"
-                @click="applyStatus"
-              >
-                {{ statusBusy ? 'Saving…' : 'Apply' }}
-              </button>
+              <template v-if="directStatusOptions.length">
+                <select v-model="statusChoice" class="status-picker" :disabled="statusBusy" aria-label="Change status" data-testid="job-status-picker">
+                  <option value="">Change status…</option>
+                  <option v-for="o in directStatusOptions" :key="o.to" :value="o.to">{{ o.label }}</option>
+                </select>
+                <button
+                  class="button secondary small-btn"
+                  type="button"
+                  :disabled="statusBusy || !statusChoice"
+                  data-testid="job-status-apply"
+                  @click="applyStatus"
+                >
+                  {{ statusBusy ? 'Saving…' : 'Apply' }}
+                </button>
+              </template>
               <button
                 class="button secondary small-btn danger-text"
                 type="button"
@@ -810,7 +681,7 @@ onMounted(async () => {
             </div>
             <div>
               <dt>Screening questions</dt>
-              <dd>{{ questionsDraft.length || 'None' }}</dd>
+              <dd>{{ questionCount || 'None' }}</dd>
             </div>
             <div>
               <dt>Pipeline</dt>
@@ -824,10 +695,10 @@ onMounted(async () => {
             <div>
               <dt>Next step</dt>
               <dd>
-                <template v-if="step === 'request'">Write the description, then mark the job ready.</template>
-                <template v-else-if="step === 'job'">Publish the listing under Channels.</template>
-                <template v-else-if="step === 'publish'">Candidates will appear under Applications.</template>
-                <template v-else-if="step === 'applications'">Move candidates through screening and interview to an offer.</template>
+                <template v-if="step === 'request'">Write the description in Setup — the job becomes Ready when it's saved.</template>
+                <template v-else-if="step === 'job'">Publish a listing in Setup, step 3 Channels.</template>
+                <template v-else-if="step === 'publish'">Candidates will appear under Candidates.</template>
+                <template v-else-if="step === 'applications'">Move candidates under Candidates through screening and interview to an offer.</template>
                 <template v-else-if="job.status === 'filled'">Filled — withdraw the candidates still in play when you are ready.</template>
                 <template v-else>Hired — the job fills itself once the headcount is met.</template>
               </dd>
@@ -836,99 +707,12 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Description -->
-      <div v-else-if="activeTab === 'description'" class="card">
-        <div class="card-head">
-          <div>
-            <h2>Description &amp; screening</h2>
-            <p>What candidates read and answer. Saving records a new revision; live listings are flagged until republished.</p>
-          </div>
-        </div>
-        <div class="card-body">
-          <label class="field-label" for="job-description">Description</label>
-          <textarea
-            id="job-description"
-            v-model="descriptionDraft"
-            rows="8"
-            :readonly="!canEdit"
-            placeholder="Describe the role, responsibilities, and requirements…"
-          ></textarea>
-          <h3 class="sub-heading">Screening questions <small class="optional">optional</small></h3>
-          <ScreeningQuestionsEditor v-model="questionsDraft" :disabled="!canEdit" />
+      <!-- Setup -->
+      <JobSetupTab v-else-if="activeTab === 'setup'" :job="job" :can-edit="canEdit" @changed="loadJob" @channels="onChannelsChanged" />
 
-          <h3 class="sub-heading">Scorecard criteria <small class="optional">optional</small></h3>
-          <p class="sub-hint">What every interviewer rates 1–4; set them per role and hiring manager. Leave none and the four standard criteria are used. Existing scorecards keep the labels they were scored against.</p>
-          <div class="criteria">
-            <div v-for="(c, i) in criteriaDraft" :key="c.id" class="criterion-row">
-              <input
-                class="criterion-label"
-                :value="c.label"
-                :disabled="!canEdit"
-                maxlength="80"
-                :aria-label="`Criterion ${i + 1}`"
-                @input="updateCriterion(i, { label: ($event.target as HTMLInputElement).value })"
-              />
-              <input
-                class="criterion-description"
-                :value="c.description ?? ''"
-                :disabled="!canEdit"
-                maxlength="200"
-                placeholder="What good looks like (optional)"
-                :aria-label="`Description for criterion ${i + 1}`"
-                @input="updateCriterion(i, { description: ($event.target as HTMLInputElement).value })"
-              />
-              <button
-                class="button secondary small-btn"
-                type="button"
-                :disabled="!canEdit"
-                @click="removeCriterion(i)"
-              >
-                Remove
-              </button>
-            </div>
-            <button
-              class="button secondary small-btn"
-              type="button"
-              :disabled="!canEdit"
-              @click="addCriterion"
-            >
-              Add criterion
-            </button>
-          </div>
-          <p v-if="descError" class="error-note" role="alert">{{ descError }}</p>
-          <p v-if="descSaved" class="success-note">Description saved (revision {{ job.description_revision }}).</p>
-          <div v-if="canEdit" class="actions">
-            <button class="button" type="button" :disabled="descSaving" @click="saveDescription">
-              {{ descSaving ? 'Saving…' : 'Save description' }}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Channels -->
-      <JobChannelsPanel
-        v-else-if="activeTab === 'channels'"
-        ref="channelsPanel"
-        :job-id="job.id"
-        :company-id="job.company_id"
-        :company-code="job.company?.short_code ?? ''"
-        :job-status="job.status"
-        :description-revision="job.description_revision"
-        @changed="onChannelsChanged"
-        @opened="onJobOpened"
-      />
-
-      <!-- Applications -->
-      <JobPipelineBoard
-        v-else-if="activeTab === 'board'"
-        :job-id="job.id"
-        :job-status="job.status"
-        :skip-statuses="job.skip_statuses ?? []"
-        :can-review="canReview"
-        :can-edit="canEdit"
-        @changed="loadJob(); loadApplications()"
-      />
-      <div v-else-if="activeTab === 'applications'" class="card applications-card">
+      <!-- Candidates: the applications list, then interviews and offers (one tab until the stage view lands) -->
+      <template v-else-if="activeTab === 'candidates'">
+      <div class="card applications-card">
         <div class="card-head">
           <div>
             <h2>Applications</h2>
@@ -1049,18 +833,8 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Interviews & Offer -->
-      <JobInterviewsPanel v-else-if="activeTab === 'interviews'" :job-id="job.id" />
-
-      <!-- Promotion -->
-      <JobPromotionPanel
-        v-else-if="activeTab === 'promotion'"
-        :job-id="job.id"
-        :company-id="job.company_id"
-        :job-title="job.title"
-        :company-name="job.company?.name ?? ''"
-        :description="job.description ?? ''"
-      />
+      <JobInterviewsPanel :job-id="job.id" />
+      </template>
 
       <!-- Activity -->
       <JobActivityPanel v-else-if="activeTab === 'activity'" ref="activityPanel" :job-id="job.id" />
@@ -1157,34 +931,6 @@ onMounted(async () => {
 .detail-grid dd { margin: 0; font-size: 12px; line-height: 1.6; }
 @media (max-width: 560px) { .detail-grid { grid-template-columns: 1fr; } }
 .stage-count { display: inline-block; margin-right: 10px; text-transform: capitalize; }
-.field-label { display: block; font-size: 11px; font-weight: 550; color: #566653; margin-bottom: 7px; }
-.sub-heading { font-size: 12px; margin: 20px 0 10px; }
-.sub-hint { margin: -6px 0 10px; font-size: 11px; color: var(--muted); }
-.criteria { display: grid; gap: 8px; }
-.criterion-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.criterion-label, .criterion-description {
-  border: 1px solid #dce3d7;
-  padding: 9px 11px;
-  background: #fff;
-  color: var(--ink);
-  font-size: 12px;
-}
-.criterion-label { flex: 1; min-width: 160px; }
-.criterion-description { flex: 2; min-width: 220px; }
-.criteria .small-btn { align-self: center; }
-textarea {
-  width: 100%;
-  border: 1px solid #dce3d7;
-  padding: 11px 12px;
-  background: #fff;
-  color: var(--ink);
-  font-size: 12px;
-  font-family: inherit;
-  resize: vertical;
-}
-textarea[readonly] { background: #fafbf9; }
-.success-note { margin: 12px 0 0; font-size: 12px; color: #3e744e; }
-.actions { display: flex; justify-content: flex-end; margin-top: 14px; }
 .load-more {
   display: flex;
   align-items: center;
@@ -1216,5 +962,4 @@ textarea[readonly] { background: #fafbf9; }
 .select-app { width: 15px; height: 15px; margin: 0; flex-shrink: 0; accent-color: var(--green); }
 .sub-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 550; background: #f0f1ef; color: var(--muted); white-space: nowrap; }
 .sub-badge.amber { background: #fbf1da; color: var(--amber); }
-.optional { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 6px; }
 </style>

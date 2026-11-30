@@ -2,12 +2,13 @@ import { createClient } from '@supabase/supabase-js'
 import { expect, test } from '@playwright/test'
 
 /**
- * Job workspace (plan 017): an approved request becomes a draft job with a
- * tabbed workspace — description + screening questions, channels (careers
- * publish, manual posting record, out-of-date detection), promotion as a
- * separated-duties state machine (advance_promotion, migration 0012), and
- * the activity trail. Runs against the live project; cleans up with the
- * secret key.
+ * Job workspace (plan 017, four tabs since plan 2026-11-30): an approved
+ * request becomes a draft job with Overview · Setup · Candidates · Activity.
+ * Setup is one checklist — team, description + screening questions, channels
+ * (careers publish, manual posting record, out-of-date detection), promotion
+ * as a separated-duties state machine (advance_promotion, migration 0012) —
+ * each step ticked once done. Old ?tab= links land on their new tab. Cleans
+ * up with the secret key.
  */
 
 const ADMIN_EMAIL = process.env.TEST_USER_EMAIL ?? ''
@@ -86,16 +87,27 @@ test('prepare job → describe → publish channels → promote → applications
   await page.locator('#password').fill(ADMIN_PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
 
-  // 01 → a draft job with the workspace tabs and the stepper on step 01.
+  // 01 → a draft job with the four tabs and the stepper on step 01.
   await page.getByRole('link', { name: 'Hiring' }).click()
   await page.locator('.request-row', { hasText: REQUEST_TITLE }).getByRole('button', { name: 'Prepare job' }).click()
   await expect(page.getByRole('heading', { name: REQUEST_TITLE })).toBeVisible()
   await expect(page.locator('.page-head .badge')).toHaveText('draft')
   await expect(page.locator('.step.current')).toContainText('Hiring request')
-  const jobId = page.url().split('/').pop() ?? ''
+  const jobId = new URL(page.url()).pathname.split('/').pop() ?? ''
+  await expect(page.getByRole('tab')).toHaveText(['Overview', 'Setup', 'Candidates', 'Activity'])
 
-  // 02 — description + screening questions bump the revision; then Mark ready.
-  await page.getByRole('tab', { name: 'Description' }).click()
+  // A draft job: its status as text, and nothing to pick by hand.
+  await expect(page.getByTestId('job-status-text')).toHaveText('Status: Draft')
+  await expect(page.getByTestId('job-status-picker')).toHaveCount(0)
+
+  // 02 — Setup is four numbered steps; nothing ticked on a fresh job.
+  await page.getByRole('tab', { name: 'Setup' }).click()
+  await expect(page.locator('.setup-step h2')).toHaveText(['1. Team', '2. Description', '3. Channels', '4. Promotion'])
+  const descriptionStep = page.getByTestId('setup-step-description')
+  await expect(descriptionStep.locator('.step-mark')).toHaveText('2')
+  await expect(page.getByTestId('setup-step-promotion').getByTestId('setup-state')).toHaveText('Optional')
+
+  // Description + screening questions bump the revision, tick step 2 and make the draft Ready.
   await page.locator('#job-description').fill('Own the warehouse schedule and supplier handovers.')
   await page.getByRole('button', { name: 'Add question' }).click()
   await page.locator('.question-row').first().locator('.question-prompt').fill('Why this role?')
@@ -116,6 +128,8 @@ test('prepare job → describe → publish channels → promote → applications
 
   await page.getByRole('button', { name: 'Save description' }).click()
   await expect(page.getByText('Description saved')).toBeVisible()
+  await expect(descriptionStep.locator('.step-mark')).toHaveText('✓')
+  await expect(descriptionStep.getByTestId('setup-state')).toHaveText('Done')
 
   const { data: afterSave } = await db
     .from('jobs')
@@ -126,19 +140,24 @@ test('prepare job → describe → publish channels → promote → applications
   expect((afterSave?.screening_questions as unknown[]).length).toBe(3)
   expect((afterSave?.screening_questions as { options?: string[] }[])[2]?.options).toEqual(['Morning', 'Flexible'])
 
-  await page.getByRole('tab', { name: 'Overview' }).click()
-  await page.getByTestId('job-status-picker').selectOption('ready')
-  await page.getByTestId('job-status-apply').click()
   await expect(page.locator('.page-head .badge')).toHaveText('ready')
+  await expect(page.getByTestId('job-optional-stages')).toContainText('Switch off the optional stages')
   await expect(page.locator('.step.current')).toContainText('Job ready')
 
-  // 03 — publish the careers listing (opens the job) and record a manual posting.
-  await page.getByRole('tab', { name: 'Channels' }).click()
+  // 03 — publish the careers listing (opens the job, ticks step 3) and record a manual posting.
   const careers = page.locator('.channel-row', { hasText: 'Company careers page' })
   await careers.getByRole('button', { name: 'Publish' }).click()
   await expect(careers.locator('.badge')).toHaveText('live')
   await expect(page.locator('.page-head .badge')).toHaveText('open')
   await expect(page.locator('.step.current')).toContainText('Published')
+  await expect(page.getByTestId('setup-step-channels').locator('.step-mark')).toHaveText('✓')
+  await expect(page.getByTestId('job-optional-stages')).toContainText('Optional stages are fixed for this job.')
+
+  // An open job: the picker offers exactly the moves made by hand.
+  await page.getByRole('tab', { name: 'Overview' }).click()
+  await expect(page.getByTestId('job-status-text')).toHaveText('Status: Open')
+  await expect(page.getByTestId('job-status-picker').locator('option:not([value=""])')).toHaveText(['On hold', 'Closed'])
+  await page.getByRole('tab', { name: 'Setup' }).click()
 
   const manual = page.locator('.channel-row', { hasText: 'Other platform' })
   await manual.getByRole('button', { name: 'Record posting' }).click()
@@ -151,18 +170,16 @@ test('prepare job → describe → publish channels → promote → applications
   await expect(linkedin).toContainText('Not connected')
 
   // Editing the description again flags the live listing as out of date.
-  await page.getByRole('tab', { name: 'Description' }).click()
   await page.locator('#job-description').fill('Own the warehouse schedule, supplier handovers and the seasonal team.')
   await page.getByRole('button', { name: 'Save description' }).click()
-  await expect(page.getByText('Description saved')).toBeVisible()
-  await page.getByRole('tab', { name: 'Channels' }).click()
+  await expect(page.getByText('Description saved (revision 3)')).toBeVisible()
   await expect(careers).toContainText('Out of date')
 
-  // Promotion — request, draft, submit; the drafter cannot review their own work.
-  await page.getByRole('tab', { name: 'Promotion' }).click()
+  // Promotion (Setup step 4) — request, draft, submit; the drafter cannot review their own work.
   await page.getByRole('button', { name: 'Request promotion' }).click()
   const promo = page.locator('.promotion-card', { hasText: 'LinkedIn' })
   await expect(promo.locator('.badge')).toHaveText('requested')
+  await expect(page.getByTestId('setup-step-promotion').locator('.step-mark')).toHaveText('✓')
   await expect(promo).toContainText(REQUEST_TITLE) // the brief snapshot
   await promo.locator('textarea.copy').fill('Snowball is hiring a Workspace Role — join a team that ships.')
   await promo.getByRole('button', { name: 'Save draft' }).click()
@@ -176,7 +193,7 @@ test('prepare job → describe → publish channels → promote → applications
   const { data: promoRow } = await db.from('promotions').select('id').eq('job_id', jobId).single()
   await db.from('promotions').update({ drafted_by: reviewerId }).eq('id', promoRow?.id ?? '')
   await page.reload()
-  await page.getByRole('tab', { name: 'Promotion' }).click()
+  await expect(page.getByRole('tab', { name: 'Setup', selected: true })).toBeVisible()
   await promo.getByRole('button', { name: 'Approve' }).click()
   await expect(promo.locator('.badge')).toHaveText('approved')
   await promo.locator('.publish-form input').fill(POST_URL)
@@ -185,13 +202,18 @@ test('prepare job → describe → publish channels → promote → applications
   await expect(promo.getByRole('link', { name: /social\.example\.test/ })).toHaveAttribute('href', POST_URL)
 
   // 04 — a candidate added by hand moves the journey on.
-  await page.getByRole('tab', { name: 'Applications' }).click()
+  await page.getByRole('tab', { name: 'Candidates' }).click()
   await page.getByRole('button', { name: 'Add candidate' }).click()
   await page.locator('#ac-name').fill(CANDIDATE_NAME)
   await page.locator('#ac-email').fill(CANDIDATE_EMAIL)
   await page.getByRole('button', { name: 'Save candidate' }).click()
   await expect(page.locator('.application-row', { hasText: CANDIDATE_NAME })).toBeVisible()
   await expect(page.locator('.step.current')).toContainText('Applications')
+
+  // An old Board link lands on Candidates.
+  await page.goto(`/hiring/jobs/${jobId}?tab=board`)
+  await expect(page.getByRole('tab', { name: /^Candidates/, selected: true })).toBeVisible()
+  await expect(page.locator('.application-row', { hasText: CANDIDATE_NAME })).toBeVisible()
 
   // Activity — the trail covers the job, its channels, the promotion and the application.
   await page.getByRole('tab', { name: 'Activity' }).click()

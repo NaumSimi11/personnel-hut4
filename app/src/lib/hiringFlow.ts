@@ -1,5 +1,6 @@
 import type { SubStatusRow } from '@/lib/hiringLabels'
 import { pickableStatusGroups } from '@/lib/stageStatuses'
+import { isPublished, type ChannelLite } from '@/lib/jobWorkspace'
 
 /**
  * The hiring flow's rules in one place: the job page's four tabs, the one
@@ -97,4 +98,56 @@ export function manualJobStatusOptions(status: string): ManualOption[] {
     default:
       return []
   }
+}
+
+// -------------------------------------------------------------------- setup
+
+export type SetupStepId = 'team' | 'description' | 'channels' | 'promotion'
+
+/** `optional` is a step not done that never blocks the job going live. */
+export type SetupStep = { id: SetupStepId; number: number; label: string; state: 'done' | 'todo' | 'optional'; optional: boolean }
+
+/**
+ * The Setup tab's checklist, in the order a recruiter works it: name the
+ * hiring manager, write the description, publish a channel, and optionally
+ * promote. A cancelled promotion does not count as one.
+ */
+export function setupProgress(
+  job: { hiring_manager_id: string | null; description: string | null },
+  channels: ReadonlyArray<ChannelLite>,
+  promotions: ReadonlyArray<{ status: string }>,
+): SetupStep[] {
+  const step = (id: SetupStepId, number: number, label: string, done: boolean, optional = false): SetupStep => ({
+    id,
+    number,
+    label,
+    state: done ? 'done' : optional ? 'optional' : 'todo',
+    optional,
+  })
+  return [
+    step('team', 1, 'Team', Boolean(job.hiring_manager_id)),
+    step('description', 2, 'Description', (job.description ?? '').trim().length > 0),
+    step('channels', 3, 'Channels', channels.some(isPublished)),
+    step('promotion', 4, 'Promotion', promotions.some((p) => p.status !== 'cancelled'), true),
+  ]
+}
+
+/**
+ * A draft job becomes Ready by itself once its description is saved (not
+ * blank). Ready is not open: only publishing a channel opens the job.
+ */
+export function readyAfterDescriptionSave(status: string, description: string): boolean {
+  return status === 'draft' && description.trim().length > 0
+}
+
+// ----------------------------------------------------------- optional stages
+
+/** The job's skip list with one optional stage switched on (removed) or off (added once); a new array. */
+export function nextSkipStatuses(skip: ReadonlyArray<string>, status: string, on: boolean): string[] {
+  return on ? skip.filter((s) => s !== status) : [...new Set([...skip, status])]
+}
+
+/** Optional stages are chosen before the job opens (0105, spec 3.3), by whoever may edit it. */
+export function optionalStagesEditable(canEdit: boolean, status: string): boolean {
+  return canEdit && (status === 'draft' || status === 'ready')
 }

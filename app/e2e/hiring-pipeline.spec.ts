@@ -158,7 +158,7 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(page.getByRole('heading', { name: REQUEST_TITLE })).toBeVisible()
 
   // Step 3: add the candidate; the application row appears at Screening / New.
-  await page.getByRole('tab', { name: 'Applications' }).click()
+  await page.getByRole('tab', { name: 'Candidates' }).click()
   await page.getByRole('button', { name: 'Add candidate' }).click()
   await page.locator('#ac-name').fill(CANDIDATE_NAME)
   await page.locator('#ac-email').fill(CANDIDATE_EMAIL)

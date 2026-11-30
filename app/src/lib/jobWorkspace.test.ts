@@ -3,6 +3,7 @@ import {
   JOB_STEPS,
   currentStep,
   filledNote,
+  friendlyJobsError,
   friendlyRecruitmentError,
   jobHeadcount,
   jobStatusOptions,
@@ -212,5 +213,14 @@ describe('friendlyRecruitmentError', () => {
 
   it('shows the sentences the RPCs speak verbatim', () => {
     expect(friendlyRecruitmentError('Ana asked not to be contacted again.')).toBe('Ana asked not to be contacted again.')
+  })
+})
+
+describe('friendlyJobsError', () => {
+  it('names the missing right when RLS refuses a job write', () => {
+    expect(friendlyJobsError('new row violates row-level security policy for table "jobs"')).toBe('This change needs jobs.edit in this company.')
+  })
+  it('passes any other message through', () => {
+    expect(friendlyJobsError('network down')).toBe('network down')
   })
 })

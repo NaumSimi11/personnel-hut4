@@ -184,6 +184,35 @@ export function promotionActions(
  * shown verbatim. A candidates write (`… policy for table "candidates"`) is
  * holding-wide, so it names the two capabilities that open it.
  */
+/** A refused write on the job row itself (description, status, delete). */
+export function friendlyJobsError(message: string): string {
+  if (/row-level security/.test(message)) return 'This change needs jobs.edit in this company.'
+  return message
+}
+
+/** The job row as the job page loads it; Setup and its editors read the same shape. */
+export type JobDetail = {
+  id: string
+  title: string
+  description: string | null
+  description_revision: number
+  screening_questions: unknown
+  scorecard_criteria: unknown
+  status: string
+  company_id: string
+  custom: Record<string, unknown> | null
+  company: { name: string; short_code: string } | null
+  hiring_manager_id: string | null
+  hiring_manager: { full_name: string } | null
+  skip_statuses: string[]
+  request: {
+    title: string
+    headcount: number
+    target_start_date: string | null
+    hiring_manager: { full_name: string } | null
+  } | null
+}
+
 export function friendlyRecruitmentError(message: string): string {
   if (/row-level security.*"candidates"/.test(message)) {
     return 'This needs the "Work the talent pool" capability, or "Record interview feedback" where the candidate applied.'

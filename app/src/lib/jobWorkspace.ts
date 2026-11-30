@@ -179,11 +179,6 @@ export function promotionActions(
   return actions
 }
 
-/**
- * RLS refusals as sentences; the RPCs already speak in sentences and are
- * shown verbatim. A candidates write (`… policy for table "candidates"`) is
- * holding-wide, so it names the two capabilities that open it.
- */
 /** A refused write on the job row itself (description, status, delete). */
 export function friendlyJobsError(message: string): string {
   if (/row-level security/.test(message)) return 'This change needs jobs.edit in this company.'
@@ -213,6 +208,11 @@ export type JobDetail = {
   } | null
 }
 
+/**
+ * RLS refusals as sentences; the RPCs already speak in sentences and are
+ * shown verbatim. A candidates write (`… policy for table "candidates"`) is
+ * holding-wide, so it names the two capabilities that open it.
+ */
 export function friendlyRecruitmentError(message: string): string {
   if (/row-level security.*"candidates"/.test(message)) {
     return 'This needs the "Work the talent pool" capability, or "Record interview feedback" where the candidate applied.'

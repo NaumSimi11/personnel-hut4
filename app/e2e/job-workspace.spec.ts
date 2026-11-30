@@ -102,7 +102,7 @@ test('prepare job → describe → publish channels → promote → applications
 
   // 02 — Setup is four numbered steps; nothing ticked on a fresh job.
   await page.getByRole('tab', { name: 'Setup' }).click()
-  await expect(page.locator('.setup-step h2')).toHaveText(['1. Team', '2. Description', '3. Channels', '4. Promotion'])
+  await expect(page.locator('.setup-step .step-head h2')).toHaveText(['1. Team', '2. Description', '3. Channels', '4. Promotion'])
   const descriptionStep = page.getByTestId('setup-step-description')
   await expect(descriptionStep.locator('.step-mark')).toHaveText('2')
   await expect(page.getByTestId('setup-step-promotion').getByTestId('setup-state')).toHaveText('Optional')

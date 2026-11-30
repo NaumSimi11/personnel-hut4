@@ -32,7 +32,21 @@ process.env.SUPABASE_URL = env.SUPABASE_URL ?? ''
 process.env.SUPABASE_SECRET_KEY = env.SUPABASE_SECRET_KEY ?? ''
 
 const LOCAL_URL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
+// Every key the app, the auth service and the tests read; scripts/e2e-local.sh
+// checks the same list. An empty one would let a server fill it from .env.local.
+const LOCAL_REQUIRED_KEYS = [
+  'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY',
+  'SUPABASE_SECRET_KEY', 'SUPABASE_JWKS_URL', 'SUPABASE_DB_URL', 'APP_BASE_URL',
+  'COMPANY_EMAIL_DOMAINS', 'EMAIL_FROM', 'RESEND_API_KEY', 'TEST_USER_EMAIL', 'TEST_USER_PASSWORD',
+] as const
 if (LOCAL_TARGET) {
+  const missing = LOCAL_REQUIRED_KEYS.filter((key) => !(env[key] ?? '').trim())
+  if (missing.length) {
+    throw new Error(
+      `Refusing to run E2E_TARGET=local: ${missing.join(', ')} empty in .env.e2e-local. ` +
+        'Run ./scripts/e2e-local.sh, which writes it from the local stack.',
+    )
+  }
   // The local target must never reach a hosted project, even when run without
   // the script: both URLs have to be loopback.
   for (const key of ['SUPABASE_URL', 'VITE_SUPABASE_URL'] as const) {
@@ -70,9 +84,17 @@ if (!LOCAL_TARGET && (env.E2E_ALLOW_PRODUCTION ?? '').trim().toLowerCase() !== '
 const APP_PORT = LOCAL_TARGET ? 5299 : 5199
 const API_PORT = LOCAL_TARGET ? 8797 : 8787
 // Every local value goes to both servers explicitly (process env beats the
-// .env.local fallback in Vite and in server/src/env.ts).
+// .env.local fallback in Vite). E2E_TARGET=local makes server/src/env.ts skip
+// .env.local altogether, and Resend gets a dummy key whatever the file says,
+// so no real mail can go out.
 const serverEnv = LOCAL_TARGET
-  ? { ...env, PORT: String(API_PORT), E2E_API_PORT: String(API_PORT) }
+  ? {
+      ...env,
+      E2E_TARGET: 'local',
+      RESEND_API_KEY: 're_local_disabled',
+      PORT: String(API_PORT),
+      E2E_API_PORT: String(API_PORT),
+    }
   : undefined
 
 export default defineConfig({

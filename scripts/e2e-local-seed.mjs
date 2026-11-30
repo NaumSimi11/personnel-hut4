@@ -36,7 +36,12 @@ async function admin({ url, key }, method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
-  const json = text ? JSON.parse(text) : {}
+  let json = {}
+  try {
+    json = text ? JSON.parse(text) : {}
+  } catch {
+    throw new Error(`${method} ${path} answered ${res.status} with a non-JSON body: ${text.slice(0, 500)}`)
+  }
   return { status: res.status, json }
 }
 

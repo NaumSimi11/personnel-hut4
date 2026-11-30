@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, useId } from 'vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
@@ -18,6 +18,17 @@ const props = defineProps<{ applicationId: string; companyId: string }>()
 const emit = defineEmits<{ scheduled: [warning: string | null]; cancel: [] }>()
 
 const auth = useAuthStore()
+// The dialog is mounted more than once on a page (the Candidates tab and an
+// expanded row's interviews card), so its element ids are made unique.
+const uid = useId()
+const ids = {
+  title: `${uid}-schedule-title`,
+  kind: `${uid}-iv-kind`,
+  when: `${uid}-iv-when`,
+  duration: `${uid}-iv-duration`,
+  location: `${uid}-iv-location`,
+  panel: `${uid}-iv-panel`,
+}
 const dialog = ref<HTMLDialogElement | null>(null)
 const people = ref<{ id: string; full_name: string }[]>([])
 const busy = ref(false)
@@ -93,32 +104,32 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <dialog ref="dialog" class="schedule" aria-labelledby="schedule-title" data-testid="schedule-interview-dialog" @cancel="emit('cancel')">
+  <dialog ref="dialog" class="schedule" :aria-labelledby="ids.title" data-testid="schedule-interview-dialog" @cancel="emit('cancel')">
     <form class="body" novalidate @submit.prevent="save">
-      <h2 id="schedule-title">Schedule interview</h2>
+      <h2 :id="ids.title">Schedule interview</h2>
       <div class="grid">
         <div class="field">
-          <label for="iv-kind">Kind</label>
-          <select id="iv-kind" v-model="form.kind">
+          <label :for="ids.kind">Kind</label>
+          <select :id="ids.kind" v-model="form.kind">
             <option v-for="k in INTERVIEW_KINDS" :key="k.key" :value="k.key">{{ k.label }}</option>
           </select>
         </div>
         <div class="field">
-          <label for="iv-when">When</label>
-          <input id="iv-when" v-model="form.scheduledAt" type="datetime-local" required />
+          <label :for="ids.when">When</label>
+          <input :id="ids.when" v-model="form.scheduledAt" type="datetime-local" required />
         </div>
         <div class="field">
-          <label for="iv-duration">Duration (minutes)</label>
-          <input id="iv-duration" v-model="form.durationMinutes" type="number" min="15" max="480" step="15" />
+          <label :for="ids.duration">Duration (minutes)</label>
+          <input :id="ids.duration" v-model="form.durationMinutes" type="number" min="15" max="480" step="15" />
         </div>
         <div class="field">
-          <label for="iv-location">Location or link</label>
-          <input id="iv-location" v-model="form.location" maxlength="200" placeholder="Room, address or video link" />
+          <label :for="ids.location">Location or link</label>
+          <input :id="ids.location" v-model="form.location" maxlength="200" placeholder="Room, address or video link" />
         </div>
       </div>
       <div class="field">
-        <label for="iv-panel">Panel</label>
-        <select id="iv-panel" v-model="form.panel" multiple size="4">
+        <label :for="ids.panel">Panel</label>
+        <select :id="ids.panel" v-model="form.panel" multiple size="4">
           <option v-for="p in people" :key="p.id" :value="p.id">{{ p.full_name }}</option>
         </select>
         <small class="field-hint">Who is scheduled to interview. Anyone who can review candidates may still score.</small>

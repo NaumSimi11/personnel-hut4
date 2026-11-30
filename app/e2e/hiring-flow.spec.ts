@@ -116,7 +116,7 @@ test('one candidate walks screening → interview → offer from the Candidates 
   await row.getByRole('button', { name: 'Invite to interview' }).click()
   const schedule = page.getByTestId('schedule-interview-dialog')
   await expect(schedule).toBeVisible()
-  await schedule.locator('#iv-when').fill(tomorrowAtTen())
+  await schedule.getByLabel('When').fill(tomorrowAtTen())
   await schedule.getByRole('button', { name: 'Save interview' }).click()
   await expect(schedule).toBeHidden()
 

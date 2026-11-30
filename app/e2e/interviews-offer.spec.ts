@@ -27,6 +27,8 @@ function serviceClient() {
 
 let applicationId = ''
 let colleagueId = ''
+/** The signed-in admin's name, read from the database so the spec runs on any stack. */
+let adminName = ''
 
 /**
  * A delete whose failure must not pass unnoticed: a foreign key with no
@@ -115,6 +117,9 @@ async function seed(): Promise<void> {
   applicationId = app.id
   const { data: colleague } = await db.from('people').insert({ full_name: COLLEAGUE_NAME }).select('id').single()
   colleagueId = colleague!.id
+  const { data: admin, error: adminErr } = await db.from('people').select('full_name').eq('work_email', ADMIN_EMAIL).single()
+  if (adminErr || !admin) throw new Error(`Could not find the signed-in admin: ${adminErr?.message}`)
+  adminName = admin.full_name
 }
 
 test.beforeAll(async () => {
@@ -141,11 +146,11 @@ test('interview → blind scorecards → offer approved by someone else → acce
   // Schedule a technical interview with the admin and a colleague on the panel.
   const interviews = page.locator('.card', { hasText: 'Interviews' })
   await interviews.getByRole('button', { name: 'Schedule interview' }).click()
-  await interviews.locator('#iv-kind').selectOption('technical')
-  await interviews.locator('#iv-when').fill('2026-10-05T10:00')
-  await interviews.locator('#iv-duration').fill('60')
-  await interviews.locator('#iv-location').fill('Meet — link in calendar')
-  await interviews.locator('#iv-panel').selectOption([{ label: 'Naum Simidjioski' }, { label: COLLEAGUE_NAME }])
+  await interviews.getByLabel('Kind').selectOption('technical')
+  await interviews.getByLabel('When').fill('2026-10-05T10:00')
+  await interviews.getByLabel('Duration (minutes)').fill('60')
+  await interviews.getByLabel('Location or link').fill('Meet — link in calendar')
+  await interviews.getByLabel('Panel').selectOption([{ label: adminName }, { label: COLLEAGUE_NAME }])
   await interviews.getByRole('button', { name: 'Save interview' }).click()
   const interview = interviews.locator('.interview-card', { hasText: 'Technical' })
   await expect(interview).toBeVisible()
@@ -186,7 +191,7 @@ test('interview → blind scorecards → offer approved by someone else → acce
   // Now both cards are visible, and the tally shows two recommendations.
   await expect(interview.locator('.scorecard-row')).toHaveCount(2)
   await expect(interview.locator('.scorecard-row', { hasText: COLLEAGUE_NAME })).toContainText('Strong yes')
-  await expect(interview.locator('.scorecard-row', { hasText: 'Naum Simidjioski' })).toContainText('Yes')
+  await expect(interview.locator('.scorecard-row', { hasText: adminName })).toContainText('Yes')
   await expect(interview.getByRole('button', { name: 'Write scorecard' })).toHaveCount(0)
 
   // Offer: build terms, submit, cannot approve own; hand authorship to the

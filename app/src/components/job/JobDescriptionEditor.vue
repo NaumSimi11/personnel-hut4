@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import ScreeningQuestionsEditor from '@/components/ScreeningQuestionsEditor.vue'
 import { criteriaFor, criteriaInput, type Criterion } from '@/lib/interviews'
-import { readyAfterDescriptionSave } from '@/lib/hiringFlow'
+import { makeReadyOffered, readyAfterDescriptionSave } from '@/lib/hiringFlow'
 import { friendlyJobsError, salvageQuestions, screeningQuestionsInput, type JobDetail, type ScreeningQuestion } from '@/lib/jobWorkspace'
 
 /**
@@ -11,7 +11,9 @@ import { friendlyJobsError, salvageQuestions, screeningQuestionsInput, type JobD
  * Moved out of the job page so Setup can hold it as one step of the checklist.
  * Saving bumps the description revision so published listings can tell they
  * are stale. A draft job becomes Ready by itself once it is described; the
- * parent reloads the job on `saved`.
+ * parent reloads the job on `saved`. A draft that already has a saved
+ * description (one approved back to Draft, or described before this) gets a
+ * "Make the job Ready" button instead of needing a re-save.
  */
 const props = defineProps<{ job: JobDetail; canEdit: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -24,6 +26,8 @@ const questionsUnreadable = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const savedRevision = ref<number | null>(null)
+const readying = ref(false)
+const offerReady = computed(() => props.canEdit && makeReadyOffered(props.job))
 
 /** Drafts start from the stored job, and again whenever a new revision lands. */
 function seed(): void {
@@ -92,8 +96,17 @@ async function save(): Promise<void> {
   emit('saved')
 }
 
+/** "Make the job Ready": the same move as after a save, for a draft already described. */
+async function makeReady(): Promise<void> {
+  error.value = null
+  readying.value = true
+  const ok = await markReady()
+  readying.value = false
+  if (ok) emit('saved')
+}
+
 /** Draft → Ready, only after a successful save; the description is kept even if this is refused. */
-async function markReady(): Promise<void> {
+async function markReady(): Promise<boolean> {
   const { data, error: err } = await supabase
     .from('jobs')
     .update({ status: 'ready' })
@@ -104,9 +117,13 @@ async function markReady(): Promise<void> {
   if (err) {
     console.error('Marking the job ready failed:', err.message)
     error.value = `Description saved, but the job could not be marked ready: ${friendlyJobsError(err.message)}`
-    return
+    return false
   }
-  if (!data) error.value = 'Description saved, but the job could not be marked ready. Reload the page and check its status.'
+  if (!data) {
+    error.value = 'Description saved, but the job could not be marked ready. Reload the page and check its status.'
+    return false
+  }
+  return true
 }
 </script>
 
@@ -158,9 +175,17 @@ async function markReady(): Promise<void> {
       <p v-if="error" class="error-note" role="alert">{{ error }}</p>
       <p v-if="savedRevision !== null" class="success-note">Description saved (revision {{ savedRevision }}).</p>
       <div v-if="canEdit" class="actions">
-        <button class="button" type="button" :disabled="saving" @click="save">
+        <button class="button" :class="{ secondary: offerReady }" type="button" :disabled="saving || readying" @click="save">
           {{ saving ? 'Saving…' : 'Save description' }}
         </button>
+        <button
+          v-if="offerReady"
+          class="button"
+          type="button"
+          :disabled="saving || readying"
+          data-testid="make-job-ready"
+          @click="makeReady"
+        >{{ readying ? 'Making it Ready…' : 'Make the job Ready' }}</button>
       </div>
     </div>
   </div>
@@ -196,5 +221,5 @@ textarea {
 }
 textarea[readonly] { background: #fafbf9; }
 .success-note { margin: 12px 0 0; font-size: 12px; color: #3e744e; }
-.actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 </style>

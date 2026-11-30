@@ -44,6 +44,11 @@ export type NextAction = { kind: 'invite' | 'schedule' | 'offer' | 'confirm'; la
 /** Job statuses candidates can be moved on: Ready already counts as live (outreach.ts LIVE_JOB_STATUSES). */
 const WORKABLE_JOB_STATUSES: ReadonlySet<string> = new Set(['ready', 'open'])
 
+/** Whether candidates on a job in this status can be moved on (Ready or Open). */
+export function jobIsWorkable(jobStatus: string): boolean {
+  return WORKABLE_JOB_STATUSES.has(jobStatus)
+}
+
 /**
  * The single next step for a candidate, or null when there is none to take:
  * the job is not ready or open, the application is out of play, an interview is booked
@@ -56,7 +61,7 @@ export function nextAction(a: {
   interviews: { status: 'scheduled' | 'completed' | 'cancelled' }[]
   offerAccepted: boolean
 }): NextAction {
-  if (!a.in_play || !WORKABLE_JOB_STATUSES.has(a.jobStatus)) return null
+  if (!a.in_play || !jobIsWorkable(a.jobStatus)) return null
   switch (a.stage_key) {
     case 'screening':
       return { kind: 'invite', label: 'Invite to interview' }
@@ -73,9 +78,20 @@ export function nextAction(a: {
 
 // ----------------------------------------------------------------- statuses
 
-/** The statuses one stage lists: live, in sort order, never a rejection (those go through Reject) or Hired. */
-export function stageStatusOptions(rows: ReadonlyArray<SubStatusRow>, stageKey: string): { key: string; label: string }[] {
-  const group = pickableStatusGroups(rows.filter((r) => r.outcome !== 'rejected')).find((g) => g.stageKey === stageKey)
+/**
+ * The statuses one stage lists: live, in sort order, never a rejection (those
+ * go through Reject) or Hired, and never one the job skips (its optional
+ * stages switched off, jobs.skip_statuses).
+ */
+export function stageStatusOptions(
+  rows: ReadonlyArray<SubStatusRow>,
+  stageKey: string,
+  skip: readonly string[] = [],
+): { key: string; label: string }[] {
+  const skipped = new Set(skip)
+  const group = pickableStatusGroups(rows.filter((r) => r.outcome !== 'rejected' && !skipped.has(r.key))).find(
+    (g) => g.stageKey === stageKey,
+  )
   return group ? group.options.map((o) => ({ key: o.key, label: o.label })) : []
 }
 
@@ -148,6 +164,25 @@ export function setupProgress(
  */
 export function readyAfterDescriptionSave(status: string, description: string): boolean {
   return status === 'draft' && description.trim().length > 0
+}
+
+/**
+ * Setup step 2 offers "Make the job Ready" for a draft whose saved
+ * description is not blank: a job approved back to Draft, or a draft
+ * described before the auto-move existed, need not be re-saved.
+ */
+export function makeReadyOffered(job: { status: string; description: string | null }): boolean {
+  return readyAfterDescriptionSave(job.status, job.description ?? '')
+}
+
+/**
+ * The Overview's extra line for a Ready job that still has a live channel
+ * (say, after an approved move back): republishing opens the job again.
+ */
+export function liveChannelOnReadyJob(status: string, channels: ReadonlyArray<ChannelLite>): string | null {
+  return status === 'ready' && channels.some(isPublished)
+    ? 'A channel is still live — republish it in Setup to reopen the job.'
+    : null
 }
 
 // ----------------------------------------------------------- optional stages

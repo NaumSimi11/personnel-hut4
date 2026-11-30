@@ -23,7 +23,11 @@ export type OutreachApplication = {
 
 const NOTE_MAX = 2000
 
-const props = defineProps<{ applications: OutreachApplication[]; rows: SubStatusRow[]; stageKey: string }>()
+// skip: the job's skipped statuses (jobs.skip_statuses), never offered.
+const props = withDefaults(
+  defineProps<{ applications: OutreachApplication[]; rows: SubStatusRow[]; stageKey: string; skip?: string[] }>(),
+  { skip: () => [] },
+)
 const emit = defineEmits<{ logged: [count: number] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -32,7 +36,7 @@ const note = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-const options = computed(() => stageStatusOptions(props.rows, props.stageKey))
+const options = computed(() => stageStatusOptions(props.rows, props.stageKey, props.skip))
 const eyebrow = computed(() => statusEventTitle(props.stageKey))
 const title = computed(() => {
   const [first] = props.applications

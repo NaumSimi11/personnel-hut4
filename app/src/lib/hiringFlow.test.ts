@@ -4,6 +4,8 @@ import {
   JOB_TABS,
   jobBackWaiting,
   legacyTab,
+  liveChannelOnReadyJob,
+  makeReadyOffered,
   manualJobStatusOptions,
   nextAction,
   nextSkipStatuses,
@@ -104,6 +106,10 @@ describe('stageStatusOptions', () => {
   it('is empty for a stage with none', () => {
     expect(stageStatusOptions(rows, 'offer')).toEqual([])
   })
+  it("leaves out the statuses this job skips (its optional stages switched off)", () => {
+    expect(stageStatusOptions(rows, 'screening', ['a']).map((o) => o.key)).toEqual(['b'])
+    expect(stageStatusOptions(rows, 'screening', []).map((o) => o.key)).toEqual(['a', 'b'])
+  })
 })
 
 describe('jobBackWaiting', () => {
@@ -192,6 +198,32 @@ describe('readyAfterDescriptionSave', () => {
   })
   it('never moves a job that is past draft', () => {
     for (const s of ['ready', 'open', 'on_hold', 'filled', 'closed']) expect(readyAfterDescriptionSave(s, 'Text')).toBe(false)
+  })
+})
+
+describe('makeReadyOffered', () => {
+  it('offers Make the job Ready for a draft whose saved description is not blank', () => {
+    expect(makeReadyOffered({ status: 'draft', description: 'Own the schedule.' })).toBe(true)
+  })
+  it('not for a draft with no description, or a blank one', () => {
+    expect(makeReadyOffered({ status: 'draft', description: null })).toBe(false)
+    expect(makeReadyOffered({ status: 'draft', description: ' \n ' })).toBe(false)
+  })
+  it('not for a job past draft', () => {
+    for (const s of ['ready', 'open', 'on_hold', 'filled', 'closed']) expect(makeReadyOffered({ status: s, description: 'Text' })).toBe(false)
+  })
+})
+
+describe('liveChannelOnReadyJob', () => {
+  const live = { channel_key: 'site', status: 'live', published_revision: 1 }
+  const draft = { channel_key: 'board', status: 'draft', published_revision: null }
+  it('speaks up when a Ready job still has a live channel', () => {
+    expect(liveChannelOnReadyJob('ready', [draft, live])).toBe('A channel is still live — republish it in Setup to reopen the job.')
+  })
+  it('is quiet otherwise', () => {
+    expect(liveChannelOnReadyJob('ready', [draft])).toBeNull()
+    expect(liveChannelOnReadyJob('ready', [])).toBeNull()
+    for (const s of ['draft', 'open', 'on_hold', 'closed']) expect(liveChannelOnReadyJob(s, [live])).toBeNull()
   })
 })
 

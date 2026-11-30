@@ -111,6 +111,72 @@ Unclear, and I could not reproduce it. Archive and restore both work on the
 candidate record, and the pool has "Show archived". This reads like a broken
 link — if you hit it again, send me the URL.
 
+**remove board from the tabs in the hiring , or name a plan to make it more
+orgnaized. we need the steps to be clear, and we need clear workflow ( we
+can't get back and forward all the time )** — added 30 Nov 2026
+Not started. The job page (`app/src/pages/JobPage.vue`) has eight tabs:
+Overview, Description, Channels, Board, Applications, Interviews, Promotion,
+Activity. Board and Applications show the same candidates in two ways. To
+decide first: drop Board, or write a plan that puts the tabs in the order the
+work happens, so a recruiter moves forward through them and doesn't go back.
+
+*Your walkthrough, 30 Nov (job da462cbf…, "test naum"):*
+1. Request a hire → fill the dialog → assign hiring manager → manager approves.
+2. Hiring → Requests row. Once approved, **Prepare job** is the next step and
+   should be the highlighted button.
+3. Job → Overview: hiring manager already there; add the hiring team. The
+   Status card at the bottom doesn't say what the status *is*, only lets you
+   change it (open / on hold / closed). Is "open" required to go on? Unclear —
+   make it obvious or do it automatically.
+4. Description → added, saved. "next i guess tab 3? (i need to guess???)"
+5. Channels → needs an easy channel connection, with all the checks.
+6. Board → "wtf is the board doing here?" The whole process is over
+   complicated and misaligned: left, right, forwards, backwards.
+7. Applications → add 2 applicants. Row shows Screening / sourced. Set status
+   → contacted. Then "Move to interview" (guessed) → status becomes
+   interview_to_schedule. The candidate is not on Interviews & Offer, and the
+   row's next button is "Prepare offer". **No way to tell what comes next.**
+   In the Set status dialog: "When we are in Screening - we need the SCREENING
+   statuses. when we are in the interview - we need interview statuses."
+
+*What the code does (checked 30 Nov):*
+- Set status offers every stage's statuses, and picking one moves the
+  candidate there (`components/StatusDialog.vue`) — so Screening can jump to
+  an offer status. Statuses show as raw keys (`no_response`), and
+  `contact` / `contacted` read as duplicates.
+- Three ways to move a candidate: Set status, Move to interview / Prepare
+  offer, and Board.
+- "Prepare offer" shows on every Interview-stage row, even with no interview
+  held.
+- The job chip says "open" while the steps say "02 Job ready": the steps only
+  move once a channel is published (`lib/jobWorkspace.ts` `currentStep`).
+- Job status can go back to Draft / Ready from Open (HR asked for this on
+  8 Oct).
+- Tab order isn't the work order: Promotion sits after Interviews & Offer.
+- Interviews are scheduled and scored on the **application page**, which the
+  job page never sends you to directly. The job page's Interviews & Offer tab
+  only lists ones that already exist. That is why test 3 is not there.
+- Board: Technical test comes before Interview 1 (HR); Interview 1 is
+  optional but Interview 2 is not; the last column is cut off.
+- Hiring manager can be set in two places on Overview.
+
+*Agreed workflow, 30 Nov:*
+Job tabs: Overview · Setup · Candidates · Activity (Board goes, Promotion
+moves into Setup).
+
+| # | Step | Where | One next button |
+|---|---|---|---|
+| 1 | Request — fill in, manager approves | Hiring → Requests | **Prepare job** (highlighted) |
+| 2 | Setup — team → description → channels | Job → Setup | **Publish** (job opens itself) |
+| 3 | Screening — add, contact, mark | Candidates → Screening | **Invite to interview** (opens schedule form) |
+| 4 | Interview — schedule, hold, score | Candidates → Interview | **Make offer** (only once scored) |
+| 5 | Offer — terms, send, accepted | Candidates → Offer | **Confirm hire** |
+| 6 | Hired → Onboarding → First day | Onboarding | already exists |
+
+Rules: each stage shows only its own statuses, in plain words; one next
+button plus Reject per row; all work happens on the job page; the job status
+follows the work (only On hold and Closed by hand).
+
 ---
 
 ## Decided against

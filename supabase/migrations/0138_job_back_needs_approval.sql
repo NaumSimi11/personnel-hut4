@@ -10,8 +10,12 @@
 -- * public.request_job_back(job, to, reason): needs jobs.edit; starts the
 --   approval on the engine of 0104 (subject_type 'job_status', route kind
 --   'request').
+-- * public.cancel_job_back(request): the requester, or anyone with jobs.edit
+--   on the job's company, withdraws a pending ask ('cancelled'); its open
+--   steps are superseded.
 -- * app.decide_task gains the 'job_status' branch: approved -> the job takes
---   the asked status; changes requested or rejected both count as rejected
+--   the asked status and forgets any hold memory (status_before_hold), so a
+--   later resume of its hiring request cannot restore a stale status; changes requested or rejected both count as rejected
 --   (like offers) and the requester reads why. As with hiring requests, the
 --   requester does not decide their own ask (admins excepted).
 -- * A trigger on jobs refuses open|on_hold|filled|closed -> draft|ready unless
@@ -21,7 +25,12 @@
 --
 -- app.task_subject_title, app.notify_task, app.decide_task and
 -- public.my_approvals are redefined from 0104 (their only definition), every
--- other branch unchanged.
+-- other branch unchanged, except that my_approvals now lets an admin see their
+-- own ask (as decide_task lets them decide it).
+--
+-- offers_application_id_idx: the only index on offers.application_id so far
+-- is 0003's partial unique one (live offers only), which a plain lookup by
+-- application (the Candidates tab's embedded offers) cannot use.
 
 begin;
 
@@ -33,7 +42,7 @@ create table public.job_status_requests (
   to_status text not null check (to_status in ('draft', 'ready')),
   reason text not null check (length(trim(reason)) between 1 and 2000),
   requested_by uuid references public.people(id),
-  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'cancelled')),
   decided_by uuid references public.people(id),
   decided_at timestamptz,
   decision_comment text,
@@ -66,8 +75,9 @@ alter table public.approval_tasks add constraint approval_tasks_subject_type_che
   check (subject_type in ('request', 'offer', 'job_status'));
 
 -- ------------------------------------------------------------ the guard
+-- Not security definer: it only reads a setting.
 create or replace function app.guard_job_back() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql set search_path = public as $$
 begin
   if old.status in ('open', 'on_hold', 'filled', 'closed') and new.status in ('draft', 'ready')
      and coalesce(current_setting('app.job_lifecycle', true), '') <> 'on' then
@@ -120,6 +130,35 @@ begin
   return v_id;
 end $$;
 grant execute on function public.request_job_back(uuid, text, text) to authenticated;
+
+-- ---------------------------------------------------------- the withdrawal
+create or replace function public.cancel_job_back(p_request_id uuid)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_me uuid := app.current_person_id();
+  v_back public.job_status_requests;
+begin
+  if v_me is null then
+    raise exception 'Sign in to continue.' using errcode = '42501';
+  end if;
+  select * into v_back from public.job_status_requests where id = p_request_id for update;
+  if not found then
+    raise exception 'That request no longer exists.' using errcode = '22023';
+  end if;
+  if v_back.requested_by is distinct from v_me and not app.has_capability(v_back.company_id, 'jobs.edit') then
+    raise exception 'Only the person who asked, or someone who may edit this job, can withdraw this request.'
+      using errcode = '42501';
+  end if;
+  if v_back.status <> 'pending' then
+    raise exception 'This request is % — only a waiting request can be withdrawn.', v_back.status using errcode = '22023';
+  end if;
+  update public.approval_tasks set status = 'superseded'
+   where subject_type = 'job_status' and subject_id = v_back.id and status = 'open';
+  update public.job_status_requests set status = 'cancelled', decided_by = v_me, decided_at = now()
+   where id = v_back.id;
+end $$;
+grant execute on function public.cancel_job_back(uuid) to authenticated;
 
 -- ------------------------------------------------- 0104, redefined
 create or replace function app.task_subject_title(t public.approval_tasks) returns text
@@ -240,7 +279,7 @@ begin
        where id = v_req.id;
     elsif v_task.subject_type = 'job_status' then
       perform set_config('app.job_lifecycle', 'on', true);
-      update public.jobs set status = v_back.to_status where id = v_back.job_id;
+      update public.jobs set status = v_back.to_status, status_before_hold = null where id = v_back.job_id;
       perform set_config('app.job_lifecycle', 'off', true);
       update public.job_status_requests set status = 'approved', decided_by = v_me, decided_at = now(), decision_comment = v_comment
        where id = v_back.id;
@@ -311,8 +350,9 @@ language sql stable security definer set search_path = public as $$
             or (t.capability is not null and app.has_capability(t.company_id, t.capability)))
        and not (t.subject_type = 'request' and exists (select 1 from public.hiring_requests r
                                                        where r.id = t.subject_id and r.requested_by = app.current_person_id()))
-       and not (t.subject_type = 'job_status' and exists (select 1 from public.job_status_requests q
-                                                          where q.id = t.subject_id and q.requested_by = app.current_person_id()))
+       and not (t.subject_type = 'job_status' and not app.is_admin()
+                and exists (select 1 from public.job_status_requests q
+                             where q.id = t.subject_id and q.requested_by = app.current_person_id()))
   ) x
 $$;
 grant execute on function public.my_approvals() to authenticated;
@@ -345,5 +385,8 @@ begin
   perform set_config('app.request_lifecycle', 'off', true);
   return jsonb_build_object('status', v_back, 'jobs_resumed', v_jobs);
 end $$;
+
+-- ------------------------------------------------------------ offers index
+create index if not exists offers_application_id_idx on public.offers (application_id);
 
 commit;

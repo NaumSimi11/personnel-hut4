@@ -198,5 +198,118 @@ begin
   assert not exists (select 1 from public.job_status_requests where id = v_req), 'the ask is gone with the job';
   assert (app.current_task('job_status', v_req)).id is null, 'no step is left waiting';
 end $$;
+-- Withdrawing an ask (cancel_job_back): the requester, or anyone with jobs.edit
+-- on the job's company; only a pending ask; its open steps stop waiting.
+reset role;
+set app.test_uid = '';
+insert into public.jobs (id, company_id, title, status) values
+  ('70000000-0000-0000-0000-000000000e05', '10000000-0000-0000-0000-00000000000b', 'Withdraw test job', 'open');
+set role authenticated;
+set app.test_uid = '00000000-0000-0000-0000-000000000005';  -- Bea asks, then withdraws her own ask
+select set_config('app.back_req3',
+  public.request_job_back('70000000-0000-0000-0000-000000000e05', 'draft', 'Wrong brief')::text, false);
+do $$
+declare v_req uuid := current_setting('app.back_req3')::uuid;
+begin
+  perform public.cancel_job_back(v_req);
+  assert (select status from public.job_status_requests where id = v_req) = 'cancelled', 'the requester withdrew: cancelled';
+  assert (app.current_task('job_status', v_req)).id is null, 'no step is left waiting';
+  assert not exists (select 1 from public.approval_tasks where subject_type = 'job_status' and subject_id = v_req and status = 'open'),
+    'its open steps are superseded';
+  assert (select status from public.jobs where id = '70000000-0000-0000-0000-000000000e05') = 'open', 'the job stays where it was';
+  begin
+    perform public.cancel_job_back(v_req);
+    raise exception 'FAIL: a cancelled ask was cancelled again';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'This request is cancelled — only a waiting request can be withdrawn.' then raise; end if;
+  end;
+  begin
+    perform public.cancel_job_back('70000000-0000-0000-0000-0000000000ff');
+    raise exception 'FAIL: a missing ask was cancelled';
+  exception when invalid_parameter_value then
+    if sqlerrm <> 'That request no longer exists.' then raise; end if;
+  end;
+end $$;
+
+-- After a withdrawal a new ask is allowed. Ada (admin) asks this time and sees
+-- her own ask in My approvals (admins may decide their own, as decide_task allows).
+set app.test_uid = '00000000-0000-0000-0000-000000000004';
+select set_config('app.back_req4',
+  public.request_job_back('70000000-0000-0000-0000-000000000e05', 'ready', 'Second thoughts')::text, false);
+do $$
+declare v_req uuid := current_setting('app.back_req4')::uuid;
+begin
+  assert (select status from public.job_status_requests where id = v_req) = 'pending', 'a new ask after a withdrawal';
+  assert exists (select 1 from jsonb_array_elements(public.my_approvals()) e where e->>'subject_id' = v_req::text),
+    'an admin requester sees her own ask in My approvals';
+end $$;
+-- Bea did not ask it, but holds jobs.edit in B: she may withdraw it.
+set app.test_uid = '00000000-0000-0000-0000-000000000005';
+do $$
+begin
+  assert not exists (select 1 from jsonb_array_elements(public.my_approvals()) e
+                      where e->>'subject_id' = current_setting('app.back_req4')),
+    'Bea (no jobs.approve) does not see it to decide';
+end $$;
+-- Omar (no grants in B, not the requester) may not: 42501.
+set app.test_uid = '00000000-0000-0000-0000-000000000003';
+do $$ begin
+  begin
+    perform public.cancel_job_back(current_setting('app.back_req4')::uuid);
+    raise exception 'FAIL: someone else withdrew the ask';
+  exception when insufficient_privilege then
+    if sqlerrm <> 'Only the person who asked, or someone who may edit this job, can withdraw this request.' then raise; end if;
+  end;
+end $$;
+set app.test_uid = '00000000-0000-0000-0000-000000000005';
+do $$
+declare v_req uuid := current_setting('app.back_req4')::uuid;
+begin
+  perform public.cancel_job_back(v_req);
+  assert (select status from public.job_status_requests where id = v_req) = 'cancelled', 'a jobs.edit holder withdrew it';
+  assert (app.current_task('job_status', v_req)).id is null, 'no step is left waiting';
+end $$;
+-- A decided ask cannot be withdrawn.
+do $$
+begin
+  begin
+    perform public.cancel_job_back(current_setting('app.back_req')::uuid);
+    raise exception 'FAIL: an approved ask was withdrawn';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
+
+-- An approved move back forgets the job's hold memory: a later hold and a
+-- resume of its hiring request must not restore the stale status.
+reset role;
+set app.test_uid = '';
+insert into public.hiring_requests (id, company_id, title, headcount, status, department_id, hiring_manager_id) values
+  ('60000000-0000-0000-0000-000000000e10', '10000000-0000-0000-0000-00000000000b', 'Hold memory role', 1, 'approved',
+   'e0000000-0000-0000-0000-0000000000b1', '20000000-0000-0000-0000-000000000005');
+insert into public.jobs (id, company_id, title, status, hiring_request_id) values
+  ('70000000-0000-0000-0000-000000000e06', '10000000-0000-0000-0000-00000000000b', 'Hold memory job', 'open',
+   '60000000-0000-0000-0000-000000000e10');
+set role authenticated;
+set app.test_uid = '00000000-0000-0000-0000-000000000004';
+do $$
+declare v_job uuid := '70000000-0000-0000-0000-000000000e06'; v_req uuid;
+begin
+  perform public.hold_hiring_request('60000000-0000-0000-0000-000000000e10', 'Budget freeze');
+  assert (select status_before_hold from public.jobs where id = v_job) = 'open', 'the request hold remembers open';
+  v_req := public.request_job_back(v_job, 'draft', 'Rewrite the role');
+  perform public.decide_approval((app.current_task('job_status', v_req)).id, 'approved', null);
+  assert (select status from public.jobs where id = v_job) = 'draft', 'approved back to draft';
+  assert (select status_before_hold from public.jobs where id = v_job) is null, 'the move back clears the hold memory';
+end $$;
+reset role;
+update public.jobs set status = 'on_hold' where id = '70000000-0000-0000-0000-000000000e06';  -- a hold by hand
+set role authenticated;
+set app.test_uid = '00000000-0000-0000-0000-000000000004';
+do $$ begin
+  perform public.resume_hiring_request('60000000-0000-0000-0000-000000000e10');
+  assert (select status from public.jobs where id = '70000000-0000-0000-0000-000000000e06') = 'on_hold',
+    'resuming the request does not restore the stale open';
+end $$;
+reset role;
 rollback;
 select 'job-back-approval: ok' as result;

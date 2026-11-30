@@ -6049,6 +6049,10 @@ export type Database = {
         Args: { p_job_id: string; p_reason: string; p_to: string }
         Returns: string
       }
+      cancel_job_back: {
+        Args: { p_request_id: string }
+        Returns: undefined
+      }
       set_offer_expiry: {
         Args: { p_expires_on: string; p_offer_id: string }
         Returns: Json

@@ -27,6 +27,8 @@ function serviceClient() {
 
 let applicationId = ''
 let colleagueId = ''
+/** The signed-in admin's name, read from the database so the spec runs on any stack. */
+let adminName = ''
 
 /**
  * A delete whose failure must not pass unnoticed: a foreign key with no
@@ -115,6 +117,9 @@ async function seed(): Promise<void> {
   applicationId = app.id
   const { data: colleague } = await db.from('people').insert({ full_name: COLLEAGUE_NAME }).select('id').single()
   colleagueId = colleague!.id
+  const { data: admin, error: adminErr } = await db.from('people').select('full_name').eq('work_email', ADMIN_EMAIL).single()
+  if (adminErr || !admin) throw new Error(`Could not find the signed-in admin: ${adminErr?.message}`)
+  adminName = admin.full_name
 }
 
 test.beforeAll(async () => {
@@ -141,11 +146,11 @@ test('interview → blind scorecards → offer approved by someone else → acce
   // Schedule a technical interview with the admin and a colleague on the panel.
   const interviews = page.locator('.card', { hasText: 'Interviews' })
   await interviews.getByRole('button', { name: 'Schedule interview' }).click()
-  await interviews.locator('#iv-kind').selectOption('technical')
-  await interviews.locator('#iv-when').fill('2026-10-05T10:00')
-  await interviews.locator('#iv-duration').fill('60')
-  await interviews.locator('#iv-location').fill('Meet — link in calendar')
-  await interviews.locator('#iv-panel').selectOption([{ label: 'Naum Simidjioski' }, { label: COLLEAGUE_NAME }])
+  await interviews.getByLabel('Kind').selectOption('technical')
+  await interviews.getByLabel('When').fill('2026-10-05T10:00')
+  await interviews.getByLabel('Duration (minutes)').fill('60')
+  await interviews.getByLabel('Location or link').fill('Meet — link in calendar')
+  await interviews.getByLabel('Panel').selectOption([{ label: adminName }, { label: COLLEAGUE_NAME }])
   await interviews.getByRole('button', { name: 'Save interview' }).click()
   const interview = interviews.locator('.interview-card', { hasText: 'Technical' })
   await expect(interview).toBeVisible()
@@ -186,7 +191,7 @@ test('interview → blind scorecards → offer approved by someone else → acce
   // Now both cards are visible, and the tally shows two recommendations.
   await expect(interview.locator('.scorecard-row')).toHaveCount(2)
   await expect(interview.locator('.scorecard-row', { hasText: COLLEAGUE_NAME })).toContainText('Strong yes')
-  await expect(interview.locator('.scorecard-row', { hasText: 'Naum Simidjioski' })).toContainText('Yes')
+  await expect(interview.locator('.scorecard-row', { hasText: adminName })).toContainText('Yes')
   await expect(interview.getByRole('button', { name: 'Write scorecard' })).toHaveCount(0)
 
   // Offer: build terms, submit, cannot approve own; hand authorship to the
@@ -210,20 +215,28 @@ test('interview → blind scorecards → offer approved by someone else → acce
   await expect(offer.getByRole('button', { name: 'Approve' })).toHaveCount(1)
 
   // The colleague's path still matters, so exercise it: withdraw this one and
-  // let the colleague's offer (seeded as them, already in approval) carry on.
-  // Authorship is immutable — it is set by the server on insert.
+  // let the colleague's offer (seeded as them) carry on. Authorship is
+  // immutable — it is set by the server on insert. It is seeded as a draft and
+  // submitted through advance_offer: since 0104 only that door opens the
+  // approval steps (app.start_approval); an offer inserted straight into
+  // in_approval has no step for Approve to decide.
   await offer.getByRole('button', { name: 'Withdraw offer' }).click()
   await answerReason(page, 'Colleague will own this offer')
   await expect(offer.getByText('Previous offers (1)')).toBeVisible()
   const { data: appRow } = await db.from('applications').select('company_id').eq('id', applicationId).single()
-  await db.from('offers').insert({
+  const { error: seedOfferErr } = await db.from('offers').insert({
     application_id: applicationId,
     company_id: appRow!.company_id,
     terms: { salary: 52000, currency: 'EUR', pay_basis: 'annual', start_date: START_DATE, employment_type: 'full_time' },
     created_by: colleagueId,
-    status: 'in_approval',
+    status: 'draft',
   })
+  expect(seedOfferErr).toBeNull()
   await page.reload()
+  await expect(offer.locator('.offer-head .badge')).toHaveText('draft')
+  await expect(offer).toContainText(`Drafted by ${COLLEAGUE_NAME}`)
+  await offer.getByRole('button', { name: 'Submit for approval' }).click()
+  await expect(offer.locator('.offer-head .badge')).toHaveText('in approval')
   await offer.getByRole('button', { name: 'Approve' }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('approved')
   await offer.getByRole('button', { name: 'Mark as extended' }).click()
@@ -235,6 +248,17 @@ test('interview → blind scorecards → offer approved by someone else → acce
   await page.locator('.decision-panel').getByRole('button', { name: 'Confirm hire' }).click()
   const hire = page.getByTestId('add-employee-dialog')
   await expect(hire.locator('#ae-start')).toHaveValue(START_DATE)
+  // A hire names where they work (0132); the seeded job has no request to bring it, so
+  // one of the company's existing locations is typed in.
+  const { data: location, error: locationErr } = await db
+    .from('locations')
+    .select('name')
+    .eq('company_id', appRow!.company_id)
+    .order('name')
+    .limit(1)
+    .single()
+  expect(locationErr).toBeNull()
+  await hire.locator('#ae-location').fill(location!.name)
   await hire.getByRole('button', { name: 'Complete hire' }).click()
   await expect(hire.getByRole('heading', { name: /Hired\. Employment recorded, the onboarding checklist started/ })).toBeVisible()
   await hire.getByRole('button', { name: 'Done' }).click()

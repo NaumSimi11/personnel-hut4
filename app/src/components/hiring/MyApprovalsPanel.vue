@@ -7,10 +7,11 @@ import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { approvalSummary, type ApprovalItem } from '@/lib/myApprovals'
 
 /**
- * My approvals (0104; spec 9.4): the hiring requests and offers whose current
- * step is mine — as the named approver, as the delegate of one on leave, or
- * through the capability the step names. The database decides who may act;
- * this lists and words it. Below, who covers my approvals while I am away.
+ * My approvals (0104; spec 9.4): the hiring requests, offers and jobs going
+ * back to Draft or Ready (0138) whose current step is mine — as the named
+ * approver, as the delegate of one on leave, or through the capability the
+ * step names. The database decides who may act; this lists and words it.
+ * Below, who covers my approvals while I am away.
  */
 const auth = useAuthStore()
 const dialogs = useDialogStore()
@@ -52,14 +53,23 @@ async function decide(item: ApprovalItem, decision: 'approved' | 'changes_reques
   let comment: string | null = null
   if (decision !== 'approved') {
     const answer = await dialogs.askReason({
-      title: decision === 'changes_requested' ? 'Request changes' : item.subject_type === 'offer' ? 'Send the offer back' : 'Reject the request',
+      title:
+        decision === 'changes_requested'
+          ? 'Request changes'
+          : item.subject_type === 'offer'
+            ? 'Send the offer back'
+            : item.subject_type === 'job_status'
+              ? 'Keep the job where it is'
+              : 'Reject the request',
       eyebrow: item.title,
       hint:
         decision === 'changes_requested'
           ? 'The requester reads this, edits the request and resubmits it. It comes back to your step.'
           : item.subject_type === 'offer'
             ? 'The offer goes back to draft for its author, with your comment. The next submission starts the route again.'
-            : 'A rejected request is closed for good; the requester reads why.',
+            : item.subject_type === 'job_status'
+              ? 'The job keeps its status; the person who asked reads why and can ask again.'
+              : 'A rejected request is closed for good; the requester reads why.',
       label: 'Comment',
       confirmLabel: decision === 'changes_requested' ? 'Request changes' : item.subject_type === 'offer' ? 'Send back' : 'Reject',
     })
@@ -82,8 +92,16 @@ async function decide(item: ApprovalItem, decision: 'approved' | 'changes_reques
 }
 
 function decisionNotice(item: ApprovalItem, decision: string, status: string): string {
-  if (decision !== 'approved') return item.subject_type === 'offer' ? 'Sent back to its author.' : decision === 'rejected' ? 'Rejected.' : 'Sent back for changes.'
-  if (status === 'approved') return item.subject_type === 'offer' ? 'Offer approved — it can be sent to the candidate.' : 'Request approved.'
+  if (decision !== 'approved') {
+    if (item.subject_type === 'offer') return 'Sent back to its author.'
+    if (item.subject_type === 'job_status') return 'Not approved. The job keeps its status.'
+    return decision === 'rejected' ? 'Rejected.' : 'Sent back for changes.'
+  }
+  if (status === 'approved') {
+    if (item.subject_type === 'offer') return 'Offer approved — it can be sent to the candidate.'
+    if (item.subject_type === 'job_status') return `Approved. The job is back to ${item.detail?.to_status === 'ready' ? 'Ready' : 'Draft'}.`
+    return 'Request approved.'
+  }
   return 'Your step is approved; the next approver is told.'
 }
 
@@ -117,7 +135,7 @@ onMounted(load)
       <div class="card-head">
         <div>
           <h2>Waiting for you</h2>
-          <p>Hiring requests and offers whose current step is yours.</p>
+          <p>Hiring requests, offers and jobs going back to Draft or Ready whose current step is yours.</p>
         </div>
       </div>
       <div v-if="loading" class="empty">Loading…</div>
@@ -132,6 +150,11 @@ onMounted(load)
             class="link"
             :to="{ name: 'application', params: { applicationId: item.detail.application_id } }"
           >Open the application</router-link>
+          <router-link
+            v-if="item.subject_type === 'job_status' && item.detail?.job_id"
+            class="link"
+            :to="{ name: 'job', params: { jobId: item.detail.job_id } }"
+          >Open the job</router-link>
         </div>
         <div class="row-actions">
           <button class="button small-btn" type="button" :disabled="busyId === item.id" @click="decide(item, 'approved')">Approve</button>

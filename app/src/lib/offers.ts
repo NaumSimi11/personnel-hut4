@@ -82,7 +82,30 @@ export function termsFromOffer(raw: unknown): OfferTermsForm {
   }
 }
 
+/** The agreed start date in an offer's stored terms (offers.terms is jsonb), or nothing. */
+export function offerStartDate(terms: unknown): string | undefined {
+  if (!terms || typeof terms !== 'object') return undefined
+  const start = (terms as Record<string, unknown>).start_date
+  return typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : undefined
+}
+
 export type OfferAction = { to: string; label: string }
+
+const NEXT_STEP: Readonly<Record<string, string>> = {
+  draft: 'in_approval',
+  in_approval: 'approved',
+  approved: 'extended',
+  extended: 'accepted',
+}
+
+/**
+ * The one move the offer card highlights (the one-next-button rule): submit,
+ * approve, extend, then the candidate's yes. Null once the offer is answered
+ * or closed. Highlighted only when offerActions offers it to this person.
+ */
+export function offerNextStep(status: string): string | null {
+  return Object.hasOwn(NEXT_STEP, status) ? NEXT_STEP[status] : null
+}
 
 export function offerActions(
   offer: { status: string; created_by: string | null },

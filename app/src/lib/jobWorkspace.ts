@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
 
 /**
  * Pure logic for the job workspace (plan 017): the five-step journey, the
@@ -25,6 +24,9 @@ export type ChannelLite = { channel_key: string; status: string; published_revis
 
 const PUBLISHED_STATUSES = new Set(['submitted', 'live', 'closing'])
 
+/** A job that is open (or was) counts as published even before a channel is recorded. */
+const PUBLISHED_JOB_STATUSES = new Set(['open', 'on_hold', 'filled', 'closed'])
+
 export function isPublished(channel: ChannelLite): boolean {
   return PUBLISHED_STATUSES.has(channel.status)
 }
@@ -38,7 +40,7 @@ export function currentStep(input: {
 }): StepId {
   if (input.hired > 0) return 'hire'
   if (input.applications > 0) return 'applications'
-  if (input.channels.some(isPublished)) return 'publish'
+  if (input.channels.some(isPublished) || PUBLISHED_JOB_STATUSES.has(input.status)) return 'publish'
   if (input.status !== 'draft') return 'job'
   return 'request'
 }
@@ -48,34 +50,6 @@ export function stepIndex(step: StepId): number {
 }
 
 // ------------------------------------------------------------ job lifecycle
-
-/** The order the status picker lists them in: the job's life, start to end. */
-const JOB_STATUS_ORDER = ['draft', 'ready', 'open', 'on_hold', 'filled', 'closed'] as const
-
-export type JobStatusOption = { to: string; label: string; disabled: boolean }
-
-/**
- * The job page's status picker (2026-10-08, HR: "move back to whatever, or
- * next"): every status but the current one, so a job can step back as well
- * as on — a filled job reopened for a second hire, a closed one revived.
- * Ready alone waits for a description, as it always has. The database's
- * stamps (opened_at, closed_at/by) follow whatever is picked.
- */
-/**
- * Where a job can move by hand. Ready waits for a description; Filled waits
- * until every position is hired (B7) — the last hire fills the job itself (0090).
- */
-export function jobStatusOptions(input: { status: string; hasDescription: boolean; hired?: number; headcount?: number }): JobStatusOption[] {
-  const stillOpen = Math.max(0, (input.headcount ?? 0) - (input.hired ?? 0))
-  return JOB_STATUS_ORDER.filter((s) => s !== input.status).map((s) => {
-    const label = JOB_STATUS_LABEL[s] ?? s
-    if (s === 'ready' && !input.hasDescription) return { to: s, label: `${label} (write the description first)`, disabled: true }
-    if (s === 'filled' && stillOpen > 0) {
-      return { to: s, label: `${label} (${stillOpen} of ${input.headcount} positions still open)`, disabled: true }
-    }
-    return { to: s, label, disabled: false }
-  })
-}
 
 export { jobHeadcount } from '@/lib/headcount'
 
@@ -174,6 +148,35 @@ export function promotionActions(
       break
   }
   return actions
+}
+
+/** A refused write on the job row itself (description, status, delete). */
+export function friendlyJobsError(message: string): string {
+  if (/row-level security/.test(message)) return 'This change needs jobs.edit in this company.'
+  return message
+}
+
+/** The job row as the job page loads it; Setup and its editors read the same shape. */
+export type JobDetail = {
+  id: string
+  title: string
+  description: string | null
+  description_revision: number
+  screening_questions: unknown
+  scorecard_criteria: unknown
+  status: string
+  company_id: string
+  custom: Record<string, unknown> | null
+  company: { name: string; short_code: string } | null
+  hiring_manager_id: string | null
+  hiring_manager: { full_name: string } | null
+  skip_statuses: string[]
+  request: {
+    title: string
+    headcount: number
+    target_start_date: string | null
+    hiring_manager: { full_name: string } | null
+  } | null
 }
 
 /**

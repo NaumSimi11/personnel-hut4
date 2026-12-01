@@ -3285,6 +3285,77 @@ export type Database = {
           },
         ]
       }
+      job_status_requests: {
+        Row: {
+          company_id: string
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_comment: string | null
+          id: string
+          job_id: string
+          reason: string
+          requested_by: string | null
+          status: string
+          to_status: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_comment?: string | null
+          id?: string
+          job_id: string
+          reason: string
+          requested_by?: string | null
+          status?: string
+          to_status: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_comment?: string | null
+          id?: string
+          job_id?: string
+          reason?: string
+          requested_by?: string | null
+          status?: string
+          to_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_status_requests_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_status_requests_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "people"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_status_requests_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_status_requests_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "people"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       job_team: {
         Row: { added_by: string | null; created_at: string; job_id: string; person_id: string; role: string }
         Insert: { added_by?: string | null; created_at?: string; job_id: string; person_id: string; role?: string }
@@ -5973,6 +6044,14 @@ export type Database = {
       resume_hiring_request: {
         Args: { p_request_id: string }
         Returns: Json
+      }
+      request_job_back: {
+        Args: { p_job_id: string; p_reason: string; p_to: string }
+        Returns: string
+      }
+      cancel_job_back: {
+        Args: { p_request_id: string }
+        Returns: undefined
       }
       set_offer_expiry: {
         Args: { p_expires_on: string; p_offer_id: string }

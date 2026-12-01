@@ -8,7 +8,6 @@ import {
   RECOMMENDATIONS,
   emptyScorecardForm,
   interviewImportLine,
-  interviewInput,
   interviewUnresolvedPanelLine,
   recommendationLabel,
   scorecardInput,
@@ -16,6 +15,7 @@ import {
   type Rating,
   type ScorecardForm,
 } from '@/lib/interviews'
+import ScheduleInterviewDialog from '@/components/ScheduleInterviewDialog.vue'
 
 /**
  * Interviews for one application, each with its scorecards (plan 018b).
@@ -25,6 +25,8 @@ import {
  * why it may be short. An interview the Zoho history import wrote (plan
  * 055) renders like any other, with a line saying where it came from; its
  * scorecards may carry an author name instead of a linked person.
+ * Scheduling is ScheduleInterviewDialog, the same form the job's Candidates
+ * tab opens; `changed` tells a host list (that tab) to reload its next step.
  */
 
 type Interview = {
@@ -55,16 +57,15 @@ const props = defineProps<{
   canReview: boolean
   criteria: Criterion[]
 }>()
+const emit = defineEmits<{ changed: [] }>()
 
 const auth = useAuthStore()
 const interviews = ref<Interview[]>([])
-const people = ref<{ id: string; full_name: string }[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const busy = ref(false)
 
-const scheduling = ref(false)
-const form = ref({ kind: 'technical', scheduledAt: '', durationMinutes: '60', location: '', panel: [] as string[] })
+const scheduleDialog = ref<InstanceType<typeof ScheduleInterviewDialog> | null>(null)
 
 const scoringId = ref<string | null>(null)
 const scorecard = ref<ScorecardForm>(emptyScorecardForm(props.criteria))
@@ -106,69 +107,33 @@ function averageRating(s: Interview['scorecards'][number]): string {
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
-  const [ivRes, peopleRes] = await Promise.all([
-    supabase
-      .from('interviews')
-      .select(
-        `id, kind, scheduled_at, duration_minutes, location, status, provider, custom,
-         panel:interview_panel(person:people!interview_panel_person_id_fkey(id, full_name)),
-         scorecards(id, author_id, author_name, ratings, recommendation, summary, submitted_at,
-           author:people!scorecards_author_id_fkey(full_name))`,
-      )
-      .eq('application_id', props.applicationId)
-      .order('scheduled_at'),
-    supabase.from('people').select('id, full_name').order('full_name'),
-  ])
+  const ivRes = await supabase
+    .from('interviews')
+    .select(
+      `id, kind, scheduled_at, duration_minutes, location, status, provider, custom,
+       panel:interview_panel(person:people!interview_panel_person_id_fkey(id, full_name)),
+       scorecards(id, author_id, author_name, ratings, recommendation, summary, submitted_at,
+         author:people!scorecards_author_id_fkey(full_name))`,
+    )
+    .eq('application_id', props.applicationId)
+    .order('scheduled_at')
   if (ivRes.error) {
     error.value = 'Could not load interviews. Check your access and connection.'
     console.error('Interviews load failed:', ivRes.error.message)
   }
   interviews.value = (ivRes.data ?? []) as Interview[]
-  people.value = peopleRes.data ?? []
   loading.value = false
 }
 
 function startScheduling(): void {
-  scheduling.value = true
   error.value = null
-  form.value = { kind: 'technical', scheduledAt: '', durationMinutes: '60', location: '', panel: [] }
+  scheduleDialog.value?.open()
 }
 
-async function saveInterview(): Promise<void> {
-  error.value = null
-  const parsed = interviewInput.safeParse(form.value)
-  if (!parsed.success) {
-    error.value = parsed.error.issues[0]?.message ?? 'Check the interview details.'
-    return
-  }
-  busy.value = true
-  const { data, error: err } = await supabase
-    .from('interviews')
-    .insert({
-      application_id: props.applicationId,
-      company_id: props.companyId, // derived server-side; passed for the insert type
-      kind: parsed.data.kind,
-      scheduled_at: new Date(parsed.data.scheduledAt).toISOString(),
-      duration_minutes: parsed.data.durationMinutes,
-      location: parsed.data.location || null,
-      created_by: auth.personId,
-    })
-    .select('id')
-    .single()
-  if (err || !data) {
-    busy.value = false
-    error.value = friendlyRecruitmentError(err?.message ?? 'Could not schedule the interview.')
-    return
-  }
-  if (parsed.data.panel.length) {
-    const { error: panelErr } = await supabase
-      .from('interview_panel')
-      .insert(parsed.data.panel.map((person_id) => ({ interview_id: data.id, person_id })))
-    if (panelErr) error.value = `Interview saved, but the panel was not: ${friendlyRecruitmentError(panelErr.message)}`
-  }
-  busy.value = false
-  scheduling.value = false
+async function onScheduled(warning: string | null): Promise<void> {
   await load()
+  if (warning) error.value = warning
+  emit('changed')
 }
 
 async function setStatus(i: Interview, status: 'completed' | 'cancelled'): Promise<void> {
@@ -186,6 +151,7 @@ async function setStatus(i: Interview, status: 'completed' | 'cancelled'): Promi
     return
   }
   await load()
+  emit('changed')
 }
 
 function startScoring(i: Interview): void {
@@ -234,6 +200,7 @@ async function submitScorecard(i: Interview): Promise<void> {
   }
   scoringId.value = null
   await load()
+  emit('changed')
 }
 
 onMounted(load)
@@ -246,48 +213,15 @@ onMounted(load)
         <h2>Interviews</h2>
         <p>Each interview is scored blind: colleagues' scorecards appear once yours is in.</p>
       </div>
-      <button v-if="canReview && !scheduling" class="button secondary" type="button" @click="startScheduling">
+      <button v-if="canReview" class="button secondary" type="button" @click="startScheduling">
         Schedule interview
       </button>
     </div>
     <p v-if="error" class="error-note" role="alert" style="margin: 16px 24px">{{ error }}</p>
 
-    <form v-if="scheduling" class="schedule-form" @submit.prevent="saveInterview">
-      <div class="grid">
-        <div class="field">
-          <label for="iv-kind">Kind</label>
-          <select id="iv-kind" v-model="form.kind">
-            <option v-for="k in INTERVIEW_KINDS" :key="k.key" :value="k.key">{{ k.label }}</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="iv-when">When</label>
-          <input id="iv-when" v-model="form.scheduledAt" type="datetime-local" required />
-        </div>
-        <div class="field">
-          <label for="iv-duration">Duration (minutes)</label>
-          <input id="iv-duration" v-model="form.durationMinutes" type="number" min="15" max="480" step="15" />
-        </div>
-        <div class="field">
-          <label for="iv-location">Location or link</label>
-          <input id="iv-location" v-model="form.location" maxlength="200" placeholder="Room, address or video link" />
-        </div>
-      </div>
-      <div class="field">
-        <label for="iv-panel">Panel</label>
-        <select id="iv-panel" v-model="form.panel" multiple size="4">
-          <option v-for="p in people" :key="p.id" :value="p.id">{{ p.full_name }}</option>
-        </select>
-        <small class="field-hint">Who is scheduled to interview. Anyone who can review candidates may still score.</small>
-      </div>
-      <div class="actions">
-        <button class="button secondary" type="button" @click="scheduling = false">Cancel</button>
-        <button class="button" type="submit" :disabled="busy">{{ busy ? 'Saving…' : 'Save interview' }}</button>
-      </div>
-    </form>
 
     <div v-if="loading" class="empty">Loading interviews…</div>
-    <div v-else-if="!interviews.length && !scheduling" class="empty">No interviews scheduled yet.</div>
+    <div v-else-if="!interviews.length" class="empty">No interviews scheduled yet.</div>
     <div v-else>
       <div v-for="i in [...upcoming, ...past]" :key="i.id" class="interview-card">
         <div class="interview-head">
@@ -406,15 +340,13 @@ onMounted(load)
         </div>
       </div>
     </div>
+    <ScheduleInterviewDialog ref="scheduleDialog" :application-id="applicationId" :company-id="companyId" @scheduled="onScheduled" />
   </div>
 </template>
 
 <style scoped>
-.schedule-form { padding: 16px 24px 18px; border-top: 1px solid var(--line); background: #fafbf9; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0 16px; }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
-.field-hint { display: block; font-size: 11px; color: var(--muted); margin-top: -8px; margin-bottom: 12px; }
-.field select[multiple] { height: auto; }
 .actions { display: flex; gap: 9px; justify-content: flex-end; }
 .interview-card { padding: 16px 24px 18px; border-top: 1px solid #edf0eb; }
 .interview-head { display: flex; align-items: center; gap: 13px; flex-wrap: wrap; }

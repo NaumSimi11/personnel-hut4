@@ -208,7 +208,7 @@ function startRecording(key: string): void {
 
 async function saveManual(key: string): Promise<void> {
   if (props.jobStatus === 'draft') {
-    error.value = 'Mark the job ready before recording a posting.'
+    error.value = "Save the description first (Setup, step 2) — the job becomes Ready when it's saved."
     return
   }
   const parsed = urlInput.safeParse(manualUrl.value)
@@ -304,7 +304,7 @@ defineExpose({ reload: load })
               class="button secondary small-btn"
               type="button"
               :disabled="busyKey === c.key || jobStatus === 'draft'"
-              :title="jobStatus === 'draft' ? 'Mark the job ready first' : undefined"
+              :title="jobStatus === 'draft' ? 'Save the description first (Setup, step 2) — the job becomes Ready when it\'s saved.' : undefined"
               @click="publishCareers(c.key)"
             >
               {{ isOutOfDate(c.key) ? 'Republish' : 'Publish' }}
@@ -325,7 +325,7 @@ defineExpose({ reload: load })
               class="button secondary small-btn"
               type="button"
               :disabled="busyKey === c.key || jobStatus === 'draft'"
-              :title="jobStatus === 'draft' ? 'Mark the job ready first' : undefined"
+              :title="jobStatus === 'draft' ? 'Save the description first (Setup, step 2) — the job becomes Ready when it\'s saved.' : undefined"
               @click="startRecording(c.key)"
             >
               {{ rowFor(c.key)?.publication_url ? 'Update posting' : 'Record posting' }}

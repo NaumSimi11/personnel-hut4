@@ -32,6 +32,8 @@ function serviceClient() {
 }
 
 let applicationId = ''
+/** The signed-in admin's name, read from the database so the spec runs on any stack. */
+let adminName = ''
 
 async function cleanup(): Promise<void> {
   const db = serviceClient()
@@ -85,11 +87,15 @@ async function seed(): Promise<void> {
   if (candErr || !candidate) throw new Error(`Could not seed candidate: ${candErr?.message}`)
   const { data: app, error: appErr } = await db
     .from('applications')
-    .insert({ job_id: job.id, company_id: company.id, candidate_id: candidate.id, source_channel_key: 'careers' })
+    // source_key careers_page is what makes it a careers application (0105: Applied, not Sourced).
+    .insert({ job_id: job.id, company_id: company.id, candidate_id: candidate.id, source_channel_key: 'careers', source_key: 'careers_page' })
     .select('id')
     .single()
   if (appErr || !app) throw new Error(`Could not seed application: ${appErr?.message}`)
   applicationId = app.id
+  const { data: admin, error: adminErr } = await db.from('people').select('full_name').eq('work_email', ADMIN_EMAIL).single()
+  if (adminErr || !admin) throw new Error(`Could not find the signed-in admin: ${adminErr?.message}`)
+  adminName = admin.full_name
 }
 
 test.beforeAll(async () => {
@@ -126,9 +132,9 @@ test('candidate page: files behind signed links, screening answers, decision, no
   await expect(page).toHaveURL(new RegExp(`/hiring/applications/${applicationId}$`))
   await expect(page.getByRole('heading', { name: CANDIDATE_NAME })).toBeVisible()
   await expect(page.getByText(CANDIDATE_EMAIL)).toBeVisible()
-  // A careers application lands on Screening / New.
+  // A careers application lands on Screening / Applied.
   await expect(page.locator('.stage-badge')).toHaveText('Screening')
-  await expect(page.getByTestId('sub-badge')).toHaveText('New')
+  await expect(page.getByTestId('sub-badge')).toHaveText('Applied')
 
   // Files: upload a CV; it lists with size and a download that works only when signed.
   // Two files cards sit on the page since 052 (this application's and the candidate's);
@@ -176,7 +182,7 @@ test('candidate page: files behind signed links, screening answers, decision, no
   await handoff.locator('#handoff-action').fill('')
   await handoff.getByRole('button', { name: 'Save assignment' }).click()
   await expect(handoff.getByRole('alert')).toBeVisible()
-  await handoff.locator('#handoff-owner').selectOption({ label: 'Naum Simidjioski' })
+  await handoff.locator('#handoff-owner').selectOption({ label: adminName })
   await handoff.locator('#handoff-action').fill('Phone screen')
   await handoff.locator('#handoff-due').fill('2026-10-01')
   await handoff.getByRole('button', { name: 'Save assignment' }).click()
@@ -221,14 +227,14 @@ test('candidate page: files behind signed links, screening answers, decision, no
   await page.getByRole('dialog').locator('#handoff-due').fill('2030-01-22')
   await page.getByRole('dialog').getByRole('button', { name: 'Save outcome and next step' }).click()
   await expect(page.locator('.stage-badge')).toHaveText('Interview')
-  await expect(page.getByTestId('sub-badge')).toHaveText('interview_to_schedule')
+  await expect(page.getByTestId('sub-badge')).toHaveText('To schedule')
   await page.locator('.decision-panel').getByRole('button', { name: 'Reject', exact: true }).click()
   const dialog = page.getByTestId('reject-dialog')
   // Only statuses whose outcome is Rejected are offered; nothing picked is refused.
   await expect(dialog.getByTestId('reject-status-rejected_by_hr')).toBeVisible()
   await expect(dialog.getByTestId('reject-status-withdrawn')).toHaveCount(0)
-  // 0112 (B1): Offer has its own rejection, so rejecting at Offer no longer moves back to Interview.
-  await expect(dialog.getByTestId('reject-status-rejected_at_offer')).toBeVisible()
+  // 0135 (HR's v2.2 review): "Rejected at offer" is archived — an offer is declined, never rejected.
+  await expect(dialog.getByTestId('reject-status-rejected_at_offer')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Reject application' }).click()
   await expect(dialog.getByText('Pick why the application is rejected.')).toBeVisible()
   await dialog.getByTestId('reject-status-rejected_by_hr').check()
@@ -240,7 +246,7 @@ test('candidate page: files behind signed links, screening answers, decision, no
   await expect(page.locator('.stage-badge')).toHaveText('Interview')
   await expect(page.getByTestId('sub-badge')).toHaveText('Rejected by HR')
   await expect(
-    timeline.locator('.event-row', { hasText: 'Status: interview_to_schedule → rejected_by_hr · Not enough scheduling experience' }),
+    timeline.locator('.event-row', { hasText: 'Status: To schedule → Rejected by HR · Not enough scheduling experience' }),
   ).toBeVisible()
 
   const { data: rejected } = await db
@@ -255,8 +261,10 @@ test('candidate page: files behind signed links, screening answers, decision, no
   expect(rejected?.next_action).toBe('Schedule interview')
 
   // Back on the job, the row shows the owner and the status.
-  await page.getByRole('link', { name: '← Back to the job' }).click()
+  // It lands on the Interview view; a rejected row waits under the collapsed "Closed" group.
+  await page.getByRole('link', { name: '← Back to candidates' }).click()
+  await page.getByTestId('closed-group').locator(':scope > summary').click()
   const jobRow = page.locator('.application-row', { hasText: CANDIDATE_NAME })
-  await expect(jobRow).toContainText('Naum Simidjioski')
+  await expect(jobRow).toContainText(adminName)
   await expect(jobRow.getByTestId('sub-badge')).toHaveText('Rejected by HR')
 })

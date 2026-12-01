@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue'
 import type { SubStatusRow } from '@/lib/hiringLabels'
 import { setApplicationStatus } from '@/lib/applicationStatus'
-import { contactHint, settableStatusGroups, statusEventTitle, statusNeedsNote } from '@/lib/stageStatuses'
+import { contactHint, statusEventTitle, statusNeedsNote } from '@/lib/stageStatuses'
+import { stageStatusOptions } from '@/lib/hiringFlow'
 
 /**
  * Set the status of one application or many (plan 068; plan 054 began it as
- * "Log outreach"). Every live status is offered, grouped by stage, and the
- * status carries its stage: picking one moves the applications there
- * (plan 075). set_application_status writes one event per application plus
+ * "Log outreach"). Only the statuses of one stage are offered (plan
+ * 2026-11-30): moving a candidate on is the row's next button, and a
+ * rejection goes through Reject. set_application_status writes one event per application plus
  * the status — all or nothing — decides who may set what, and refuses a
  * closed or hired application; its refusals are shown as it phrases them.
  */
@@ -22,7 +23,11 @@ export type OutreachApplication = {
 
 const NOTE_MAX = 2000
 
-const props = defineProps<{ applications: OutreachApplication[]; rows: SubStatusRow[] }>()
+// skip: the job's skipped statuses (jobs.skip_statuses), never offered.
+const props = withDefaults(
+  defineProps<{ applications: OutreachApplication[]; rows: SubStatusRow[]; stageKey: string; skip?: string[] }>(),
+  { skip: () => [] },
+)
 const emit = defineEmits<{ logged: [count: number] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -31,9 +36,8 @@ const note = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-const groups = computed(() => settableStatusGroups(props.rows))
-const stages = computed(() => [...new Set(props.applications.map((a) => a.stage_key))])
-const eyebrow = computed(() => statusEventTitle(stages.value.length === 1 ? (stages.value[0] ?? '') : ''))
+const options = computed(() => stageStatusOptions(props.rows, props.stageKey, props.skip))
+const eyebrow = computed(() => statusEventTitle(props.stageKey))
 const title = computed(() => {
   const [first] = props.applications
   return props.applications.length === 1 && first
@@ -41,7 +45,7 @@ const title = computed(() => {
     : `Set the status for ${props.applications.length} applications.`
 })
 const warning = computed(() => contactHint(subStatusKey.value))
-const canSave = computed(() => !busy.value && groups.value.length > 0 && props.applications.length > 0)
+const canSave = computed(() => !busy.value && options.value.length > 0 && props.applications.length > 0)
 
 function open(): void {
   subStatusKey.value = ''
@@ -83,21 +87,18 @@ async function submit(): Promise<void> {
     <form class="body" novalidate @submit.prevent="submit">
       <div class="eyebrow">{{ eyebrow }}</div>
       <h2 id="outreach-title">{{ title }}</h2>
-      <p class="hint">One entry in each timeline. The status moves the application to its stage.</p>
+      <p class="hint">One entry in each timeline.</p>
 
-      <p v-if="!groups.length" class="error-note" role="alert" data-testid="outreach-empty">
+      <p v-if="!options.length" class="error-note" role="alert" data-testid="outreach-empty">
         No statuses yet. An admin adds them under Hiring → Labels.
       </p>
       <template v-else>
         <fieldset class="options" :disabled="busy">
           <legend class="legend">Status</legend>
-          <div v-for="g in groups" :key="g.stageKey" class="group">
-            <div class="group-label">{{ g.stageLabel }}</div>
-            <label v-for="s in g.options" :key="s.key" class="option">
-              <input v-model="subStatusKey" type="radio" name="outreach-sub" :value="s.key" :data-testid="`outreach-sub-${s.key}`" />
-              <span>{{ s.label }}</span>
-            </label>
-          </div>
+          <label v-for="s in options" :key="s.key" class="option">
+            <input v-model="subStatusKey" type="radio" name="outreach-sub" :value="s.key" :data-testid="`outreach-sub-${s.key}`" />
+            <span>{{ s.label }}</span>
+          </label>
         </fieldset>
         <p v-if="warning" class="hint warning" role="note" data-testid="outreach-contact-hint">{{ warning }}</p>
         <div class="field">
@@ -132,8 +133,6 @@ h2 { font-size: 19px; margin: 10px 0 10px; }
 .hint { font-size: 11px; color: var(--muted); line-height: 1.6; margin-bottom: 16px; }
 .options { border: 0; padding: 0; margin: 0 0 16px; display: grid; gap: 10px; max-height: 320px; overflow-y: auto; }
 .legend { font-size: 12px; font-weight: 600; color: #4d5e57; margin-bottom: 4px; }
-.group { display: grid; gap: 8px; }
-.group-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 4px; }
 .option { display: flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; }
 .actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 14px; }
 .warning { color: var(--amber); }

@@ -15,6 +15,10 @@ describe('approvalSummary', () => {
     expect(approvalSummary({ ...base, subject_type: 'offer', detail: { terms: { salary: 45000, currency: 'EUR', start_date: '2027-01-04' }, band_note: 'Outside the band 30000–40000 EUR' } }))
       .toBe('45,000 EUR · starts 2027-01-04 · Outside the band 30000–40000 EUR')
   })
+  it('sums up a job going back with who asked and why', () => {
+    expect(approvalSummary({ ...base, subject_type: 'job_status', title: 'Job back to Draft: Designer', detail: { to_status: 'draft', reason: 'The brief changed', requester: 'Hana', job_id: 'j', job_title: 'Designer' } }))
+      .toBe('requested by Hana · The brief changed')
+  })
   it('copes with no detail', () => {
     expect(approvalSummary(base)).toBe('')
   })

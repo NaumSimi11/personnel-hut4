@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { linkedinHref } from '@/lib/linkedin'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
@@ -89,6 +89,7 @@ type Application = {
     hiring_manager_id: string | null
     screening_questions: unknown
     scorecard_criteria: unknown
+    skip_statuses: string[] | null
     company: { name: string } | null
   } | null
   owner: { full_name: string } | null
@@ -354,7 +355,7 @@ async function load(): Promise<void> {
          received_at, rejected_reason, withdrawn_reason, screening_answers, employment_period_id, custom,
          candidate:candidates(id, full_name, email, phone, linkedin_url, do_not_contact, do_not_contact_reason,
            contact_later, contact_again_after, custom),
-         job:jobs(id, title, status, hiring_manager_id, screening_questions, scorecard_criteria, company:companies(name)),
+         job:jobs(id, title, status, hiring_manager_id, screening_questions, scorecard_criteria, skip_statuses, company:companies(name)),
          owner:people!applications_owner_id_fkey(full_name),
          employment_period:employment_periods!applications_employment_period_id_fkey(person_id)`,
       )
@@ -533,7 +534,10 @@ function friendlyReview(message: string): string {
 }
 
 onMounted(() => {
-  void load()
+  // "Make offer" on the job's Candidates tab lands here at #candidate-offer.
+  void load().then(() => {
+    if (route.hash) void nextTick(() => focusSection(route.hash.slice(1)))
+  })
   void loadReasonCodes()
   // The status and source lookups load once per session (the hiring lookups store).
   void lookups.ensure()
@@ -548,9 +552,9 @@ onMounted(() => {
     <template v-else-if="application">
       <router-link
         class="back-link"
-        :to="{ name: 'job', params: { jobId: application.job_id }, query: { tab: 'applications' } }"
+        :to="{ name: 'job', params: { jobId: application.job_id }, query: { tab: 'candidates', stage: application.stage_key } }"
       >
-        ← Back to the job
+        ← Back to candidates
       </router-link>
 
       <div class="page-head">
@@ -869,7 +873,7 @@ onMounted(() => {
       :reasons="reasonCodes"
     />
     <RejectApplicationDialog ref="rejectDialog" :rows="subStatusRows" @decided="load" />
-    <StatusDialog ref="statusDialog" :applications="outreachApplications" :rows="subStatusRows" @logged="load" />
+    <StatusDialog ref="statusDialog" :applications="outreachApplications" :rows="subStatusRows" :stage-key="application?.stage_key ?? ''" :skip="application?.job?.skip_statuses ?? []" @logged="load" />
     <AddEmployeeDialog ref="confirmHireDialog" @created="load" />
   </div>
 </template>

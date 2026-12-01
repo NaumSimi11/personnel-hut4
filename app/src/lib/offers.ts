@@ -140,9 +140,10 @@ export function offerActions(
     default:
       return actions
   }
-  // Any non-terminal offer can be withdrawn by a reviewer — the author is
-  // never stuck waiting on an approver (one open offer per application).
-  if (review && ['draft', 'in_approval', 'approved', 'extended'].includes(offer.status)) {
+  // An offer not yet with the candidate can be withdrawn by a reviewer — the
+  // author is never stuck waiting on an approver. Once extended, only the
+  // candidate's answer is left; to stop there, withdraw the application (0140).
+  if (review && ['draft', 'in_approval', 'approved'].includes(offer.status)) {
     actions.push({ to: 'withdrawn', label: 'Withdraw offer' })
   }
   return actions

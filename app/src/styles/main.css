@@ -229,6 +229,7 @@ small { line-height: 1.45; }
 .badge.green { background: #e6f2e9; color: #2c6144; }   /* 6.2:1 */
 .badge.amber { background: #fbf1da; color: var(--amber); }
 .badge.blue { background: #e8eef8; color: #3f5f8f; }    /* 6.0:1 */
+.badge.red { background: #f8e9e9; color: var(--red); }
 
 /* Long lists scroll inside their card, never the whole page: the wrapper is
    bound to the viewport (page head + card head above it) and the header row

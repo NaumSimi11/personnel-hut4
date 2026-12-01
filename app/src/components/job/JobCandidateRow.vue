@@ -27,6 +27,8 @@ const props = defineProps<{
   canApproveOffer: boolean
   canSource: boolean
   statusLabel: string | null
+  /** Closed by a decision (0140): the status shows red and Reopen is offered. */
+  closedAs?: 'rejected' | 'withdrew' | null
   selected: boolean
   busy: boolean
   selectable: boolean
@@ -40,6 +42,7 @@ const emit = defineEmits<{
   reject: []
   setStatus: []
   remove: []
+  reopen: []
   toggle: []
   changed: []
 }>()
@@ -100,7 +103,7 @@ function fromMenu(event: Event, then: () => void): void {
       <span class="badge" :class="stageBadgeClass()">{{ stageName(app.stage_key) }}</span>
       <!-- Not a .badge: the E2E rows locate the stage badge by that class alone. -->
       <span v-if="closure" class="sub-badge" data-testid="closure-badge">{{ closure }}</span>
-      <span v-else-if="statusLabel" class="sub-badge" data-testid="sub-badge">{{ statusLabel }}</span>
+      <span v-else-if="statusLabel" class="sub-badge" :class="{ closed: closedAs }" data-testid="sub-badge">{{ statusLabel }}</span>
       <div class="row-actions">
         <router-link
           v-if="app.stage_key === 'hired' && app.employment_period?.person_id"
@@ -118,6 +121,15 @@ function fromMenu(event: Event, then: () => void): void {
           {{ action.label }}
         </button>
         <button v-if="canReview && app.in_play" class="button secondary small-btn" type="button" :disabled="busy" @click="emit('reject')">Reject</button>
+        <button
+          v-if="canReview && closedAs"
+          class="button secondary small-btn"
+          type="button"
+          :disabled="busy"
+          title="Back to the step before this close"
+          :data-testid="`reopen-${app.id}`"
+          @click="emit('reopen')"
+        >Reopen</button>
         <button
           v-if="expandable"
           class="button secondary small-btn"
@@ -165,6 +177,7 @@ function fromMenu(event: Event, then: () => void): void {
 .small-btn { font-size: 11px; padding: 7px 11px; text-decoration: none; }
 .select-app { width: 15px; height: 15px; margin: 0; flex-shrink: 0; accent-color: var(--green); }
 .sub-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 550; background: #f0f1ef; color: var(--muted); white-space: nowrap; }
+.sub-badge.closed { background: #f8e9e9; color: var(--red); }
 .more { position: relative; }
 .more summary { list-style: none; cursor: pointer; }
 .more summary::-webkit-details-marker { display: none; }

@@ -13,14 +13,14 @@ import ScheduleInterviewDialog from '@/components/ScheduleInterviewDialog.vue'
 import StatusDialog, { type OutreachApplication } from '@/components/StatusDialog.vue'
 import JobCandidateRow from '@/components/job/JobCandidateRow.vue'
 import { orderNewestFirst } from '@/lib/applicationQueries'
-import { HIRE_NEEDS_OFFER, acceptedOffer, setApplicationStatus } from '@/lib/applicationStatus'
+import { HIRE_NEEDS_OFFER, acceptedOffer, reopenApplication, setApplicationStatus } from '@/lib/applicationStatus'
 import { LIST_PAGE } from '@/lib/pageAll'
 import { createRequestGate } from '@/lib/requestGate'
 import { friendlyDetachError } from '@/lib/detachApplication'
 import { criteriaFor } from '@/lib/interviews'
 import type { JobDetail } from '@/lib/jobWorkspace'
 import type { NextAction } from '@/lib/hiringFlow'
-import { STAGE_LABEL, firstOpenStatus, noStatusesHint, statusFilterGroups, statusLabels } from '@/lib/stageStatuses'
+import { STAGE_LABEL, closedOutcome, firstOpenStatus, noStatusesHint, statusFilterGroups, statusLabels } from '@/lib/stageStatuses'
 import { CANDIDATE_COLUMNS, keepSelected, splitClosed, stageFromQuery, stageViews, type CandidateRow, type StageViewKey } from '@/lib/candidateStages'
 
 /**
@@ -230,6 +230,20 @@ async function openConfirmHire(app: CandidateRow): Promise<void> {
   })
 }
 
+/** Undo a rejection or withdrawal (0140): back to the step before it. */
+async function reopen(app: CandidateRow): Promise<void> {
+  actionError.value = null
+  busyId.value = app.id
+  const result = await reopenApplication(app.id)
+  busyId.value = null
+  if (result.error) {
+    actionError.value = result.error
+    return
+  }
+  emit('changed')
+  await reload()
+}
+
 function onNext(app: CandidateRow, action: NonNullable<NextAction>): void {
   if (action.kind === 'invite') void invite(app)
   else if (action.kind === 'schedule') void openSchedule(app)
@@ -346,7 +360,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
         @toggle="toggleExpanded(a.id)"
         @changed="reload"
       />
-      <details v-if="split.closed.length" class="closed-group" data-testid="closed-group">
+      <details v-if="split.closed.length" class="closed-group" data-testid="closed-group" open>
         <summary>Closed ({{ split.closed.length }})</summary>
         <JobCandidateRow
           v-for="a in split.closed"
@@ -359,6 +373,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
           :can-approve-offer="canApproveOffer"
           :can-source="canSource"
           :status-label="a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null"
+          :closed-as="closedOutcome(a, statusRows)"
           :selected="false"
           :selectable="false"
           :busy="busyId !== null"
@@ -366,6 +381,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
           :expandable="false"
           @set-status="openStatus([a])"
           @remove="deleteApplication(a)"
+          @reopen="reopen(a)"
         />
       </details>
       <div v-if="hasMore" class="load-more">

@@ -130,6 +130,20 @@ export function closureLine(closedAt: string | null, closedReason: string | null
   return reason ? `Job closed — ${reason} (${day})` : `Job closed (${day})`
 }
 
+export type ClosedOutcome = Extract<Outcome, 'rejected' | 'withdrew'>
+type ClosableRow = { in_play: boolean; stage_key: string; closed_at: string | null; sub_status_key: string | null }
+
+/**
+ * A candidate closed by a decision — rejected, withdrew, declined the offer —
+ * not by a hire or the job's closing (0140). Such a row shows its status in red
+ * and offers Reopen. Null for anything else.
+ */
+export function closedOutcome(row: ClosableRow, rows: ReadonlyArray<SubStatusRow>): ClosedOutcome | null {
+  if (row.in_play || row.closed_at || row.stage_key === 'hired') return null
+  const outcome = rows.find((r) => r.key === row.sub_status_key)?.outcome
+  return outcome === 'rejected' || outcome === 'withdrew' ? outcome : null
+}
+
 /**
  * The stages whose statuses a stage filter can still show: every stage but
  * Hired for "In progress", Screening for "Not responding", the stage

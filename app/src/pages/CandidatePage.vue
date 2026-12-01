@@ -17,7 +17,7 @@ import { todayDb } from '@/lib/compensation'
 import { countOf, detachable, friendlyDetachError } from '@/lib/detachApplication'
 import { candidateDeletable, friendlyHardDeleteError } from '@/lib/hardDelete'
 import { missingRecordMessage } from '@/lib/missingRecord'
-import { closureLine, stageName } from '@/lib/stageStatuses'
+import { closedOutcome, closureLine, stageName, statusLabels } from '@/lib/stageStatuses'
 
 /**
  * The candidate's own record (plan 052): one person across every job —
@@ -118,6 +118,8 @@ const candidate = ref<Candidate | null>(null)
 const applications = ref<ApplicationRow[]>([])
 const lookups = useHiringLookupsStore()
 const sources = computed(() => lookups.sources.filter((s) => !s.archived_at))
+// 0140: each application's status, red when a decision closed it (rejected, withdrew, declined the offer).
+const labels = computed(() => statusLabels(lookups.statuses))
 const loading = ref(true)
 const error = ref<string | null>(null)
 const actionError = ref<string | null>(null)
@@ -502,6 +504,12 @@ onMounted(load)
                   </small>
                 </div>
                 <span class="badge" :class="stageBadgeClass(a.stage_key, a.in_play)">{{ stageName(a.stage_key) }}</span>
+                <span
+                  v-if="a.sub_status_key && labels[a.sub_status_key] && !a.closed_at"
+                  class="badge"
+                  :class="{ red: closedOutcome(a, lookups.statuses) }"
+                  :data-testid="`candidate-status-${a.id}`"
+                >{{ labels[a.sub_status_key] }}</span>
                 <span v-if="closureLine(a.closed_at, a.closed_reason)" class="badge" :data-testid="`candidate-closure-${a.id}`">
                   {{ closureLine(a.closed_at, a.closed_reason) }}
                 </span>

@@ -85,7 +85,7 @@ describe('offerActions', () => {
     ])
   })
 
-  it('walks approved → extended → accepted / declined, with withdraw available until then', () => {
+  it('walks approved → extended → accepted / declined; once extended only the candidate\'s answer is left', () => {
     expect(offerActions({ status: 'approved', created_by: me }, me, can(['candidates.review']))).toEqual([
       { to: 'extended', label: 'Mark as extended' },
       { to: 'withdrawn', label: 'Withdraw offer' },
@@ -93,7 +93,6 @@ describe('offerActions', () => {
     expect(offerActions({ status: 'extended', created_by: me }, me, can(['candidates.review']))).toEqual([
       { to: 'accepted', label: 'Candidate accepted' },
       { to: 'declined', label: 'Candidate declined' },
-      { to: 'withdrawn', label: 'Withdraw offer' },
     ])
     expect(offerActions({ status: 'accepted', created_by: me }, me, can(['candidates.review']))).toEqual([])
   })

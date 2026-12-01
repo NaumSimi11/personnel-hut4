@@ -52,7 +52,8 @@ const props = withDefaults(
   defineProps<{ applicationId: string; companyId: string; canReview: boolean; stage: string; inPlay?: boolean }>(),
   { inPlay: true },
 )
-const emit = defineEmits<{ accepted: [terms: OfferTerms] }>()
+// declined: the application closed as Offer declined too (0140), so the page reloads it.
+const emit = defineEmits<{ accepted: [terms: OfferTerms]; declined: [] }>()
 
 const auth = useAuthStore()
 // Where the live offer sits on its chain, so the card shows the whole route
@@ -301,6 +302,7 @@ async function advance(o: Offer, to: string): Promise<void> {
     return
   }
   await load()
+  if (to === 'declined') emit('declined')
   if (to === 'accepted') {
     const t = terms(o)
     if (t) emit('accepted', t)

@@ -27,6 +27,19 @@ export async function setApplicationStatus(applicationIds: ReadonlyArray<string>
   return { set: (data as { set?: number } | null)?.set ?? ids.length, error: null }
 }
 
+/**
+ * Undo a close (0140): a rejected or withdrawn candidate goes back to the
+ * status they had before it. Answers that status's label, or the refusal.
+ */
+export async function reopenApplication(applicationId: string): Promise<{ label: string | null; error: string | null }> {
+  const { data, error } = await supabase.rpc('reopen_application', { p_application_id: applicationId })
+  if (error) {
+    console.error('reopen_application failed:', error.message)
+    return { label: null, error: friendlyRecruitmentError(error.message) }
+  }
+  return { label: (data as { label?: string } | null)?.label ?? null, error: null }
+}
+
 /** The same sentence the database raises (0128): a hire follows an accepted offer. */
 export const HIRE_NEEDS_OFFER =
   'Hired needs an accepted offer. Record the offer and the candidate\u2019s answer on the Offer tab first.'

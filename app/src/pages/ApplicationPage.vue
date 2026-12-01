@@ -19,7 +19,7 @@ import { contactBadge, type ContactRule } from '@/lib/candidatePool'
 import { todayDb } from '@/lib/compensation'
 import { answersFromRows, mergeAnswers, type AnswerRow } from '@/lib/screeningAnswers'
 import CandidateHandoffDialog, { type HandoffPayload } from '@/components/CandidateHandoffDialog.vue'
-import { HIRE_NEEDS_OFFER, setApplicationStatus } from '@/lib/applicationStatus'
+import { HIRE_NEEDS_OFFER, reopenApplication, setApplicationStatus } from '@/lib/applicationStatus'
 import { stageLabel } from '@/lib/dashboard'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { candidateNextStep } from '@/lib/hiringJourney'
@@ -30,6 +30,7 @@ import StatusDialog, { type OutreachApplication } from '@/components/StatusDialo
 import { notResponding, outreachLine, type SubStatusRow } from '@/lib/outreach'
 import {
   closureLine,
+  closedOutcome,
   firstOpenStatus,
   noStatusesHint,
   statusChangeLine,
@@ -267,6 +268,37 @@ async function loadReasonCodes(): Promise<void> {
   reasonCodes.value = data ?? []
 }
 const subStatusLabels = computed<Record<string, string>>(() => statusLabels(subStatusRows.value))
+// 0140: closed by a decision (not hired, not the job's closing) — red status and Reopen.
+const closedAs = computed(() => (application.value ? closedOutcome(application.value, subStatusRows.value) : null))
+const canWithdraw = computed(() => Boolean(application.value?.in_play) && application.value?.stage_key !== 'hired' && !closure.value)
+const headBusy = ref(false)
+const headError = ref<string | null>(null)
+
+function withdrawApplication(): void {
+  if (!application.value) return
+  rejectDialog.value?.open('withdraw', application.value.candidate?.full_name ?? '', [application.value.id], application.value.stage_key)
+}
+
+/** Back to the step before the close (0140). */
+async function reopen(): Promise<void> {
+  if (!application.value) return
+  headError.value = null
+  headBusy.value = true
+  const result = await reopenApplication(application.value.id)
+  headBusy.value = false
+  if (result.error) {
+    headError.value = result.error
+    return
+  }
+  await afterClose()
+}
+
+/** A close or reopen changes the offer too (a live offer is withdrawn with its application). */
+async function afterClose(): Promise<void> {
+  await load()
+  await offerCard.value?.reload()
+}
+
 const subStatusLabel = computed(() => subStatusLabels.value[application.value?.sub_status_key ?? ''] ?? '')
 const notRespondingNow = computed(() => {
   const a = application.value
@@ -587,7 +619,7 @@ onMounted(() => {
         <div class="head-badges">
           <span class="badge stage-badge" :class="stageBadgeClass(application.stage_key, application.in_play)">{{ stageLabel(application.stage_key) }}</span>
           <span v-if="closure" class="badge sub-badge" data-testid="closure-badge">{{ closure }}</span>
-          <span v-else-if="subStatusLabel" class="badge sub-badge" data-testid="sub-badge">{{ subStatusLabel }}</span>
+          <span v-else-if="subStatusLabel" class="badge sub-badge" :class="{ red: closedAs }" data-testid="sub-badge">{{ subStatusLabel }}</span>
           <span v-if="notRespondingNow" class="badge amber" data-testid="not-responding-badge">Not responding</span>
           <span v-if="flags?.former_employee" class="badge amber" data-testid="former-employee-badge">Former employee</span>
           <span v-if="flags?.other_applications" class="badge" data-testid="other-applications-badge">
@@ -602,8 +634,27 @@ onMounted(() => {
           >
             {{ contactRule }}
           </span>
+          <!-- 0140: withdrawing is possible at every stage, so it sits up here, always in sight. -->
+          <button
+            v-if="canReview && canWithdraw"
+            class="button secondary small-btn danger-text"
+            type="button"
+            :disabled="stageBusy || headBusy"
+            data-testid="withdraw-application"
+            @click="withdrawApplication"
+          >Withdraw application</button>
+          <button
+            v-if="canReview && closedAs"
+            class="button small-btn"
+            type="button"
+            :disabled="headBusy"
+            title="Back to the step before this close"
+            data-testid="reopen-application"
+            @click="reopen"
+          >Reopen</button>
         </div>
       </div>
+      <p v-if="headError" class="error-note" role="alert">{{ headError }}</p>
 
       <section class="card journey-focus" aria-label="Candidate next step">
         <div>
@@ -732,6 +783,7 @@ onMounted(() => {
             :can-review="canReview"
             :stage="application.stage_key"
             :in-play="application.in_play"
+            @declined="load"
           />
           </section>
 
@@ -845,14 +897,6 @@ onMounted(() => {
                     >
                       Reject
                     </button>
-                    <button
-                      class="button secondary small-btn"
-                      type="button"
-                      :disabled="stageBusy"
-                      @click="rejectDialog?.open('withdraw', application.candidate?.full_name ?? '', [application.id], application.stage_key)"
-                    >
-                      Withdrawn
-                    </button>
                   </template>
                   <p v-else-if="closure" class="reason" data-testid="closure-line">{{ closure }}</p>
                   <p v-else-if="application.rejected_reason" class="reason">Rejected: {{ application.rejected_reason }}</p>
@@ -872,7 +916,7 @@ onMounted(() => {
       :reject-statuses="rejectStatuses"
       :reasons="reasonCodes"
     />
-    <RejectApplicationDialog ref="rejectDialog" :rows="subStatusRows" @decided="load" />
+    <RejectApplicationDialog ref="rejectDialog" :rows="subStatusRows" @decided="afterClose" />
     <StatusDialog ref="statusDialog" :applications="outreachApplications" :rows="subStatusRows" :stage-key="application?.stage_key ?? ''" :skip="application?.job?.skip_statuses ?? []" @logged="load" />
     <AddEmployeeDialog ref="confirmHireDialog" @created="load" />
   </div>

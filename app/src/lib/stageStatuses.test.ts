@@ -3,6 +3,7 @@ import {
   STAGES,
   STAGE_LABEL,
   closureLine,
+  closedOutcome,
   contactHint,
   decisionEmailOffered,
   statusNeedsNote,
@@ -263,5 +264,30 @@ describe('statusNeedsNote', () => {
     expect(statusNeedsNote('withdrawn_offer')).toBe(false)
     expect(statusNeedsNote('contacted')).toBe(false)
     expect(statusNeedsNote('')).toBe(false)
+  })
+})
+
+describe('closedOutcome — a candidate closed by a decision, shown red and reopenable (0140)', () => {
+  const statuses = [
+    { key: 'offer_made', label: 'Offer made', stage_key: 'offer', outcome: 'open', archived_at: null },
+    { key: 'offer_declined', label: 'Offer declined', stage_key: 'offer', outcome: 'withdrew', archived_at: null },
+    { key: 'rejected_by_hr', label: 'Rejected by HR', stage_key: 'interview', outcome: 'rejected', archived_at: null },
+    { key: 'hired', label: 'Hired', stage_key: 'hired', outcome: 'hired', archived_at: null },
+  ] as unknown as SubStatusRow[]
+  const row = (over: Partial<{ in_play: boolean; stage_key: string; closed_at: string | null; sub_status_key: string | null }>) => ({
+    in_play: false, stage_key: 'offer', closed_at: null, sub_status_key: 'offer_declined', ...over,
+  })
+  it('names a declined offer and a rejection by their outcome', () => {
+    expect(closedOutcome(row({}), statuses)).toBe('withdrew')
+    expect(closedOutcome(row({ stage_key: 'interview', sub_status_key: 'rejected_by_hr' }), statuses)).toBe('rejected')
+  })
+  it('is null for a candidate still in play, a hire, and one closed with its job', () => {
+    expect(closedOutcome(row({ in_play: true, sub_status_key: 'offer_made' }), statuses)).toBeNull()
+    expect(closedOutcome(row({ stage_key: 'hired', sub_status_key: 'hired' }), statuses)).toBeNull()
+    expect(closedOutcome(row({ closed_at: '2026-12-01T10:00:00Z' }), statuses)).toBeNull()
+  })
+  it('is null when the status is unknown', () => {
+    expect(closedOutcome(row({ sub_status_key: null }), statuses)).toBeNull()
+    expect(closedOutcome(row({ sub_status_key: 'gone' }), statuses)).toBeNull()
   })
 })

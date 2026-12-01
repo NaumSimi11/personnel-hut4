@@ -6053,6 +6053,10 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: undefined
       }
+      reopen_application: {
+        Args: { p_application_id: string }
+        Returns: Json
+      }
       set_offer_expiry: {
         Args: { p_expires_on: string; p_offer_id: string }
         Returns: Json

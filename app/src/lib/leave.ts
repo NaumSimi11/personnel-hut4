@@ -81,6 +81,15 @@ export function cancellationState(request: Pick<LeaveRequestLike, 'status' | 'ca
   return 'open'
 }
 
+export type DeskTab = 'decide' | 'asks' | 'approved' | 'cancelled'
+
+/** The manager-desk tab a request sits on — where a notification link (0139) opens it. */
+export function deskTabFor(request: Pick<LeaveRequestLike, 'status' | 'cancellation_requested_at' | 'cancellation_declined_at'>): DeskTab {
+  if (request.status === 'pending') return 'decide'
+  if (cancellationState(request) === 'open') return 'asks'
+  return request.status === 'approved' ? 'approved' : 'cancelled'
+}
+
 /**
  * What the viewer may do with a request, in the order the buttons show.
  * Mirrors decide_leave (never one's own), cancel_leave (owner before the

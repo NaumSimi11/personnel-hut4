@@ -2933,7 +2933,7 @@ begin
   select * into n from public.notifications where kind = 'leave.requested' and person_id = '20000000-0000-0000-0000-000000000001';
   assert n.title = 'Leave request from Pia Planner', 'approver notified: ' || coalesce(n.title, 'none');
   assert n.email_to = 'hr@a.test' and n.email_status = 'pending', 'HR inbox, queued: ' || coalesce(n.email_to, 'none');
-  assert n.link = '/leave?tab=requests' and n.body like 'Annual leave · 08 Nov → 09 Nov 2027 · 2 working days — "Long weekend"', 'body: ' || n.body;
+  assert n.link = '/leave?tab=requests&request=' || n.entity_id and n.body like 'Annual leave · 08 Nov → 09 Nov 2027 · 2 working days — "Long weekend"', 'body: ' || n.body;
   assert (select count(*) from public.notifications where dedupe_key like 'leave.requested:' || current_setting('app.smoke_req') || ':%') = 1, 'one row per event and recipient';
   -- A second approver gets their own row for the same event.
   insert into public.grant_capabilities (grant_id, capability_key) values ('40000000-0000-0000-0000-000000000002', 'leave.approve') on conflict do nothing;  -- Fiona too

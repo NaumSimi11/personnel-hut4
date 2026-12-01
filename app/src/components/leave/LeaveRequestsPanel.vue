@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { arrivalId, revealByTestId } from '@/lib/arrival'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
-import { cancellationState, shortDate } from '@/lib/leave'
+import { cancellationState, deskTabFor, shortDate, type DeskTab } from '@/lib/leave'
 import { todayDb } from '@/lib/compensation'
 import {
   isRecordFilterActive,
@@ -23,7 +25,7 @@ import CorrectLeaveDialog, { type CorrectionTarget } from '@/components/leave/Co
  * or leave.approve; actions show only where leave.approve applies.
  */
 
-type Tab = 'decide' | 'asks' | 'approved' | 'cancelled'
+type Tab = DeskTab
 type Row = LeaveRequestRow & {
   created_at: string
   decided_at: string | null
@@ -53,6 +55,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const props = defineProps<{ companyIds: string[]; companies: { id: string; name: string; country_code: string | null }[] }>()
 
 const auth = useAuthStore()
+const route = useRoute()
 const requests = ref<Row[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -205,7 +208,27 @@ async function load(): Promise<void> {
   loading.value = false
 }
 
-onMounted(load)
+/** A notification link (0139) names one request (?request=): open its tab, clear the filters, scroll to it. */
+async function revealArrival(): Promise<void> {
+  const id = arrivalId(route.query, 'request')
+  if (!id) return
+  const row = requests.value.find((r) => r.id === id)
+  if (!row) {
+    notice.value = 'That leave request is not in your list any more.'
+    return
+  }
+  tab.value = deskTabFor(row)
+  query.value = ''
+  month.value = 'all'
+  company.value = 'all'
+  const list = tab.value === 'decide' || tab.value === 'asks'
+  await revealByTestId(list ? `leave-${id}` : `record-${id}`)
+}
+
+onMounted(async () => {
+  await load()
+  if (!error.value) await revealArrival()
+})
 defineExpose({ reload: load })
 </script>
 

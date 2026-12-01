@@ -10,6 +10,7 @@ import JobOpeningsPanel from '@/components/hiring/JobOpeningsPanel.vue'
 import ApplicantsPanel from '@/components/hiring/ApplicantsPanel.vue'
 import TalentPoolPanel from '@/components/hiring/TalentPoolPanel.vue'
 import LabelsPanel from '@/components/hiring/LabelsPanel.vue'
+import { arrivalId, revealByTestId } from '@/lib/arrival'
 import MyApprovalsPanel from '@/components/hiring/MyApprovalsPanel.vue'
 import ApprovalRoutesPanel from '@/components/hiring/ApprovalRoutesPanel.vue'
 import HiringSettingsPanel from '@/components/hiring/HiringSettingsPanel.vue'
@@ -370,7 +371,17 @@ function friendlyJobError(message: string): string {
   return message
 }
 
-onMounted(load)
+/** A notification link (0139) names one request (?request=): scroll to it. */
+async function revealArrival(): Promise<void> {
+  const id = arrivalId(route.query, 'request')
+  if (!id || activeTab.value !== 'requests') return
+  if (!(await revealByTestId(`request-${id}`))) notice.value = 'That hiring request is not in your list any more.'
+}
+
+onMounted(async () => {
+  await load()
+  if (!error.value) await revealArrival()
+})
 </script>
 
 <template>
@@ -426,7 +437,7 @@ onMounted(load)
           No hiring requests yet. Request a hire to start the journey.
         </div>
         <div v-else>
-          <div v-for="r in requests" :key="r.id" class="request-row">
+          <div v-for="r in requests" :key="r.id" class="request-row" :data-testid="`request-${r.id}`">
             <div class="row-text">
               <strong>{{ r.title }}</strong>
               <small>

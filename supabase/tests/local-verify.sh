@@ -37,5 +37,6 @@ psql "$URL" -v ON_ERROR_STOP=1 -f "$DIR/tests/delete-job-application.sql"
 psql "$URL" -v ON_ERROR_STOP=1 -f "$DIR/tests/delete-hiring-request.sql"
 psql "$URL" -v ON_ERROR_STOP=1 -f "$DIR/tests/status-labels.sql"
 psql "$URL" -v ON_ERROR_STOP=1 -f "$DIR/tests/job-back-approval.sql"
+psql "$URL" -v ON_ERROR_STOP=1 -f "$DIR/tests/notification-links.sql"
 
 echo "All migrations applied and smoke tests passed."

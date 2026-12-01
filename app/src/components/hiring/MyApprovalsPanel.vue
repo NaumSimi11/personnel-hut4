@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialogs'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { approvalSummary, type ApprovalItem } from '@/lib/myApprovals'
+import { arrivalId, revealByTestId } from '@/lib/arrival'
 
 /**
  * My approvals (0104; spec 9.4): the hiring requests, offers and jobs going
@@ -14,6 +16,7 @@ import { approvalSummary, type ApprovalItem } from '@/lib/myApprovals'
  * Below, who covers my approvals while I am away.
  */
 const auth = useAuthStore()
+const route = useRoute()
 const dialogs = useDialogStore()
 const items = ref<ApprovalItem[]>([])
 const loading = ref(true)
@@ -123,7 +126,20 @@ async function saveDelegate(): Promise<void> {
   notice.value = delegateId.value ? 'Saved. While you are on approved leave, they decide your steps.' : 'Saved. Nobody covers your approvals while you are away.'
 }
 
-onMounted(load)
+/** A notification link (0139) names a step (?task=) or a hiring request (?request=): show that one. */
+async function revealArrival(): Promise<void> {
+  const taskId = arrivalId(route.query, 'task')
+  const requestId = arrivalId(route.query, 'request')
+  if (!taskId && !requestId) return
+  const item = items.value.find((i) => i.id === taskId || (i.subject_type === 'request' && i.subject_id === requestId))
+  if (item && (await revealByTestId(`approval-${item.id}`))) return
+  notice.value = 'That approval is no longer waiting for you — it was decided, or the step moved on.'
+}
+
+onMounted(async () => {
+  await load()
+  if (!error.value) await revealArrival()
+})
 </script>
 
 <template>

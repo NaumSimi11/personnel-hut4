@@ -11,6 +11,7 @@ import {
   dayKind,
   leaveProgress,
   cancellationState,
+  deskTabFor,
   leaveActions,
   leaveInput,
   leaveStatusLabel,
@@ -180,5 +181,23 @@ describe('searching the balances table', () => {
 
   it('ignores case and surrounding space', () => {
     expect(filterBalanceRows(rows, '  BOJAN  ')).toHaveLength(1)
+  })
+})
+
+describe('deskTabFor — the manager-desk tab a linked request sits on (0139)', () => {
+  const base = { cancellation_requested_at: null, cancellation_declined_at: null }
+  it('pending waits under To decide', () => {
+    expect(deskTabFor({ ...base, status: 'pending' })).toBe('decide')
+  })
+  it('an open ask to cancel sits under Asks to cancel', () => {
+    expect(deskTabFor({ ...base, status: 'approved', cancellation_requested_at: '2027-03-01T10:00:00Z' })).toBe('asks')
+  })
+  it('settled approved leave, and an ask already declined, sit under Approved', () => {
+    expect(deskTabFor({ ...base, status: 'approved' })).toBe('approved')
+    expect(deskTabFor({ ...base, status: 'approved', cancellation_requested_at: '2027-03-01T10:00:00Z', cancellation_declined_at: '2027-03-02T10:00:00Z' })).toBe('approved')
+  })
+  it('cancelled and rejected leave sit together', () => {
+    expect(deskTabFor({ ...base, status: 'cancelled' })).toBe('cancelled')
+    expect(deskTabFor({ ...base, status: 'rejected' })).toBe('cancelled')
   })
 })

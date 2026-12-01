@@ -387,6 +387,8 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
 </template>
 
 <style scoped>
+/* .card clips its overflow; the row's More menu must hang outside it. */
+.applications-card { overflow: visible; }
 .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .stage-views { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px 24px; border-top: 1px solid #edf0eb; }
 .stage-view { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); }

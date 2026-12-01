@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { visibleCompanyTabs } from '@/lib/companyTabs'
-import { friendlyDeleteError, jobDeletable, requestDeletable } from '@/lib/hiringDelete'
+import { friendlyDeleteError, jobDeletable, mayDeleteHiringRequests, requestDeletable } from '@/lib/hiringDelete'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
@@ -233,9 +233,7 @@ const deleting = ref(false)
 const hiringError = ref<string | null>(null)
 
 const mayDeleteJobs = computed(() => auth.can(companyId, 'jobs.edit'))
-const mayDeleteRequests = computed(() =>
-  ['jobs.request', 'jobs.edit', 'jobs.approve'].some((capability) => auth.can(companyId, capability)),
-)
+const mayDeleteRequests = computed(() => mayDeleteHiringRequests((capability) => auth.can(companyId, capability)))
 
 function jobApplications(job: JobRow): number {
   return job.applications?.[0]?.count ?? 0
@@ -248,7 +246,7 @@ function jobVerdict(job: JobRow) {
 }
 function requestVerdict(request: HiringRequestRow) {
   return requestDeletable(
-    { hasJob: jobs.value.some((j) => j.hiring_request_id === request.id) },
+    { hasJob: jobs.value.some((j) => j.hiring_request_id === request.id), status: request.status },
     mayDeleteRequests.value,
   )
 }

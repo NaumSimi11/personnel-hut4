@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
-import { friendlyDeleteError, requestDeletable } from '@/lib/hiringDelete'
+import { friendlyDeleteError, mayDeleteHiringRequests, requestDeletable } from '@/lib/hiringDelete'
 import { useDialogStore } from '@/stores/dialogs'
 import RequestHireDialog from '@/components/RequestHireDialog.vue'
 import DecideHiringRequestDialog from '@/components/DecideHiringRequestDialog.vue'
@@ -139,8 +139,8 @@ function stamp(iso: string): string {
  * are actually worked.
  */
 function deleteVerdict(r: HiringRequestRow) {
-  const permitted = ['jobs.request', 'jobs.edit', 'jobs.approve'].some((c) => auth.can(r.company_id, c))
-  return requestDeletable({ hasJob: Boolean(jobFor(r)) }, permitted)
+  const permitted = mayDeleteHiringRequests((c) => auth.can(r.company_id, c))
+  return requestDeletable({ hasJob: Boolean(jobFor(r)), status: r.status }, permitted)
 }
 
 async function removeRequest(r: HiringRequestRow): Promise<void> {
@@ -462,10 +462,11 @@ onMounted(load)
             <span class="badge" :class="badgeClass(r.status)">{{ requestStatusLabel(r.status) }}</span>
             <div class="row-actions">
               <button
+                v-if="mayDeleteHiringRequests((c) => auth.can(r.company_id, c))"
                 class="button secondary small-btn danger-text"
                 type="button"
                 :disabled="busyId === r.id || !deleteVerdict(r).canDelete"
-                :title="deleteVerdict(r).reason ?? 'Nothing came of this request, so it can go.'"
+                :title="deleteVerdict(r).reason ?? 'This request ended and nothing came of it, so it can go.'"
                 :data-testid="`delete-request-${r.id}`"
                 @click="removeRequest(r)"
               >

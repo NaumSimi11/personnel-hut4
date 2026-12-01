@@ -42,11 +42,26 @@ export function jobDeletable(job: { applications: number }, permitted: boolean, 
   return ALLOWED
 }
 
-/** A request goes only while it has not been approved into a job. */
-export function requestDeletable(request: { hasJob: boolean }, permitted: boolean): DeleteVerdict {
-  if (!permitted) return { canDelete: false, reason: NOT_ALLOWED }
+/** Statuses a request has ended in — the only ones that may be deleted (30 Nov). */
+const ENDED_STATUSES: ReadonlySet<string> = new Set(['cancelled', 'rejected'])
+
+/**
+ * Deleting a hiring request is HR's right (`jobs.edit`; admins hold every
+ * capability). A requester cancels, an approver rejects — neither deletes.
+ * Mirrors the `delete` policy in migration 0136.
+ */
+export function mayDeleteHiringRequests(can: (capability: string) => boolean): boolean {
+  return can('jobs.edit')
+}
+
+/** A request goes only once it ended (cancelled or rejected) and no job came of it. */
+export function requestDeletable(request: { hasJob: boolean; status: string }, permitted: boolean): DeleteVerdict {
+  if (!permitted) return { canDelete: false, reason: 'Only HR can delete a hiring request.' }
   if (request.hasJob) {
     return { canDelete: false, reason: 'A job was opened from this request, so it cannot be deleted. Delete the job first.' }
+  }
+  if (!ENDED_STATUSES.has(request.status)) {
+    return { canDelete: false, reason: 'Only a cancelled or rejected request can be deleted. Cancel it first.' }
   }
   return ALLOWED
 }

@@ -86,7 +86,7 @@ const pending = (periodId: string) => recordsFor(periodId).find((r) => r.status 
 const history = (periodId: string) => recordsFor(periodId).filter((r) => r.status !== 'proposed')
 
 function actionsFor(record: Record_, companyId: string): CompensationAction[] {
-  return compensationActions(record, auth.personId, (cap) => auth.can(companyId, cap))
+  return compensationActions(record, auth.personId, (cap) => auth.can(companyId, cap), auth.isAdmin)
 }
 function canPropose(period: Period): boolean {
   return period.status !== 'former' && auth.can(period.company_id, 'salary.propose') && pending(period.id) === null

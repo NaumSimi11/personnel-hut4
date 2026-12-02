@@ -25,6 +25,11 @@ export const useDialogStore = defineStore('dialogs', () => {
     return queue.ask<boolean>({ kind: 'confirm', ...request })
   }
 
+  /** Confirm (true), the alternative ('alternative'), or cancel (false). */
+  function chooseAction(request: Omit<ConfirmRequest, 'kind'> & { alternativeLabel: string }): Promise<boolean | 'alternative'> {
+    return queue.ask<boolean | 'alternative'>({ kind: 'confirm', ...request })
+  }
+
   /** The reason (and number, when asked for), or null when cancelled. */
   function askReason(request: Omit<ReasonRequest, 'kind'>): Promise<ReasonAnswer | null> {
     return queue.ask<ReasonAnswer | null>({ kind: 'reason', ...request })
@@ -34,5 +39,5 @@ export const useDialogStore = defineStore('dialogs', () => {
     queue.settle(answer)
   }
 
-  return { current, confirmAction, askReason, settle }
+  return { current, confirmAction, chooseAction, askReason, settle }
 })

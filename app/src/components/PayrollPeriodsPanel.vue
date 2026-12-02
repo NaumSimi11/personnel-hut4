@@ -67,7 +67,7 @@ const adding = ref(false)
 const form = ref({ start: '', end: '', currency: 'EUR', note: '' })
 
 const personName = (id: string | null) => (id ? (names.value[id] ?? 'someone') : '—')
-const actionsFor = (p: Period): PayrollAction[] => payrollActions(p, auth.personId, can)
+const actionsFor = (p: Period): PayrollAction[] => payrollActions(p, auth.personId, can, auth.isAdmin)
 const openPeriod = computed(() => periods.value.find((p) => p.id === openId.value) ?? null)
 const totals = computed(() => periodTotals(lines.value))
 const hasEstimate = (p: Period | null) => !!p && (Number(p.tax_rate_percent) > 0 || Number(p.deductions_flat) > 0)

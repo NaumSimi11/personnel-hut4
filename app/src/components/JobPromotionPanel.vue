@@ -53,11 +53,11 @@ const can = (cap: string) => auth.can(props.companyId, cap)
 const urlInput = z.string().trim().url("Enter the published post's address (https://…).")
 
 function actionsFor(p: Promotion) {
-  return promotionActions(p, auth.personId, can)
+  return promotionActions(p, auth.personId, can, auth.isAdmin)
 }
 
 function isOwnDraftInReview(p: Promotion): boolean {
-  return p.status === 'in_review' && p.drafted_by !== null && p.drafted_by === auth.personId
+  return !auth.isAdmin && p.status === 'in_review' && p.drafted_by !== null && p.drafted_by === auth.personId
 }
 
 function badgeClass(status: string): string {

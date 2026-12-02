@@ -90,3 +90,20 @@ export function blockerWords(b: Blockers): string {
   if (parts.length === 1) return parts[0]
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
+
+export type CandidateRemovePlan = { mode: 'delete' | 'choose' | 'blocked'; reason: string | null }
+
+/**
+ * What the candidate's Delete does (0144, 2 Dec: "give them freedom"). A bare
+ * record goes as before; anything on record opens a choice — archive, or
+ * delete everything (delete_candidate with p_force). Only a hire stays.
+ */
+export function candidateRemovePlan(
+  candidate: { applications: number; notes: number; files: number; do_not_contact: boolean; hired: boolean },
+  permitted: boolean,
+): CandidateRemovePlan {
+  if (!permitted) return { mode: 'blocked', reason: 'Deleting a candidate needs "Work the talent pool".' }
+  if (candidate.hired) return { mode: 'blocked', reason: 'They were hired, so they stay on the record. Archive them instead.' }
+  const verdict = candidateDeletable(candidate, permitted)
+  return verdict.canDelete ? { mode: 'delete', reason: null } : { mode: 'choose', reason: verdict.reason }
+}

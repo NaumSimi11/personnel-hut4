@@ -124,6 +124,7 @@ export function promotionActions(
   promo: { status: string; drafted_by: string | null },
   personId: string | null,
   can: (capability: string) => boolean,
+  isAdmin = false,
 ): PromotionAction[] {
   const actions: PromotionAction[] = []
   switch (promo.status) {
@@ -137,7 +138,7 @@ export function promotionActions(
       }
       break
     case 'in_review':
-      if (can('marketing.approve') && promo.drafted_by !== personId) {
+      if (can('marketing.approve') && (promo.drafted_by !== personId || isAdmin)) {
         actions.push({ to: 'approved', label: 'Approve' }, { to: 'changes_requested', label: 'Request changes' })
       }
       break

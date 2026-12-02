@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countOf, detachable, friendlyDetachError, type DetachTarget } from './detachApplication'
+import { countOf, detachable, friendlyDetachError, type DetachTarget, takeBackPlan } from './detachApplication'
 
 const row = (over: Partial<DetachTarget> = {}): DetachTarget => ({
   stage_key: 'screening',
@@ -87,5 +87,24 @@ describe('friendlyDetachError', () => {
     expect(friendlyDetachError('new row violates row-level security policy')).toBe(
       'You cannot change applications in this company.',
     )
+  })
+})
+
+describe('takeBackPlan (2 Dec: Take back is always offered)', () => {
+  const bare = {
+    stage_key: 'screening', sub_status_key: 'sourced', source_key: null, owner_id: null, next_action: null,
+    employment_period_id: null, source_provider: null, events: 0, interviews: 0, offers: 0, files: 0,
+  }
+  it('an untouched attachment is simply taken back', () => {
+    expect(takeBackPlan(bare, true)).toEqual({ mode: 'detach', reason: null })
+  })
+  it('one that moved on, has an owner or came from Zoho is deleted, after saying why', () => {
+    expect(takeBackPlan({ ...bare, stage_key: 'interview' }, true)).toEqual({ mode: 'delete', reason: 'This has already moved on from New.' })
+    expect(takeBackPlan({ ...bare, owner_id: 'p' }, true).mode).toBe('delete')
+    expect(takeBackPlan({ ...bare, source_provider: 'Zoho Recruit' }, true).mode).toBe('delete')
+  })
+  it('a hire stays on the record, and nobody without the right may', () => {
+    expect(takeBackPlan({ ...bare, employment_period_id: 'e' }, true).mode).toBe('blocked')
+    expect(takeBackPlan(bare, false).mode).toBe('blocked')
   })
 })

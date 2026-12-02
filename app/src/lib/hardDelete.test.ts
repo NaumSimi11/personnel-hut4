@@ -4,6 +4,7 @@ import {
   blockerWords,
   bodyEditable,
   candidateDeletable,
+  candidateRemovePlan,
   friendlyHardDeleteError,
   policyDeletable,
 } from './hardDelete'
@@ -77,5 +78,21 @@ describe('blockerWords', () => {
     expect(blockerWords({ files: 0, interviews: 0, offers: 0 })).toBe('nothing')
     expect(blockerCount({ files: 0, interviews: 0, offers: 0 })).toBe(0)
     expect(blockerCount({ files: 1, interviews: 2, offers: 3 })).toBe(6)
+  })
+})
+
+describe('candidateRemovePlan (2 Dec: Delete is always offered)', () => {
+  const bare = { applications: 0, notes: 0, files: 0, do_not_contact: false, hired: false }
+  it('a bare record is deleted outright', () => {
+    expect(candidateRemovePlan(bare, true)).toEqual({ mode: 'delete', reason: null })
+  })
+  it('anything on record asks: archive, or delete everything', () => {
+    expect(candidateRemovePlan({ ...bare, applications: 4 }, true).mode).toBe('choose')
+    expect(candidateRemovePlan({ ...bare, notes: 1 }, true).mode).toBe('choose')
+    expect(candidateRemovePlan({ ...bare, do_not_contact: true }, true).mode).toBe('choose')
+  })
+  it('a hire, or someone without the right, is blocked', () => {
+    expect(candidateRemovePlan({ ...bare, applications: 1, hired: true }, true).mode).toBe('blocked')
+    expect(candidateRemovePlan(bare, false).mode).toBe('blocked')
   })
 })

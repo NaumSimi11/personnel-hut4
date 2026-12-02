@@ -47,12 +47,13 @@ export function payrollActions(
   period: { status: string; prepared_by: string | null; reopened_at?: string | null },
   personId: string | null,
   can: (cap: string) => boolean,
+  isAdmin = false,
 ): PayrollAction[] {
   const out: PayrollAction[] = []
   if (period.status === 'in_review') {
     if (can('payroll.individual')) out.push({ key: 'reprepare', label: 'Prepare again' })
     // A reopened period's bonuses are pending again: it is prepared again before anyone approves.
-    if (can('payroll.approve') && personId !== null && period.prepared_by !== personId && !period.reopened_at) out.push({ key: 'approve', label: 'Approve' })
+    if (can('payroll.approve') && personId !== null && (period.prepared_by !== personId || isAdmin) && !period.reopened_at) out.push({ key: 'approve', label: 'Approve' })
   }
   if (period.status === 'approved') {
     if (can('payroll.export')) out.push({ key: 'export', label: 'Mark exported' })

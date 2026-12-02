@@ -244,8 +244,16 @@ const LABELS: Record<HandoverSideKey, { accept: string; decline: string }> = {
  * the other has looked, and only the counterparty decides. Neither can do the
  * other's part, which is the whole reason the record exists.
  */
-export function handoverActions(h: Handover, viewerId: string | null): HandoverAction[] {
+export function handoverActions(h: Handover, viewerId: string | null, isAdmin = false): HandoverAction[] {
   if (h.status !== 'awaiting' || !viewerId) return []
+  // The platform admin may do either side's part (0143).
+  if (isAdmin && viewerId !== h.counterparty_id && viewerId !== h.started_by) {
+    return [
+      { key: 'accept', label: 'Sign for them' },
+      { key: 'decline', label: 'Decline for them' },
+      { key: 'cancel', label: 'Withdraw' },
+    ]
+  }
   if (viewerId === h.counterparty_id) {
     const labels = LABELS[handoverSide(h, viewerId)]
     return [

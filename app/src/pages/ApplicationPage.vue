@@ -245,7 +245,8 @@ const canReview = computed(() =>
 )
 const isTerminal = computed(() => !(application.value?.in_play ?? true))
 // The job's hiring manager gets their own panel (0100); the database decides what they may do.
-const isHiringManager = computed(() => Boolean(auth.personId && application.value?.job?.hiring_manager_id === auth.personId))
+// The platform admin sees the panel too (0143): the admin can do everything.
+const isHiringManager = computed(() => auth.isAdmin || Boolean(auth.personId && application.value?.job?.hiring_manager_id === auth.personId))
 const hmApplication = computed(() => ({
   stage_key: application.value?.stage_key ?? '',
   sub_status_key: application.value?.sub_status_key ?? null,

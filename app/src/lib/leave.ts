@@ -27,6 +27,8 @@ export interface LeaveRequestLike {
 export interface LeaveViewer {
   personId: string | null
   canApprove: boolean
+  /** The platform admin decides their own leave too (0143). */
+  isAdmin?: boolean
 }
 
 export interface LeaveAction {
@@ -99,7 +101,7 @@ export function deskTabFor(request: Pick<LeaveRequestLike, 'status' | 'cancellat
 export function leaveActions(request: LeaveRequestLike, viewer: LeaveViewer, today: string): LeaveAction[] {
   if (request.status === 'rejected' || request.status === 'cancelled') return []
   const own = viewer.personId === request.person_id
-  const approverOfOthers = viewer.canApprove && !own
+  const approverOfOthers = viewer.canApprove && (!own || Boolean(viewer.isAdmin))
   const decide: LeaveAction[] =
     request.status === 'pending' && approverOfOthers
       ? [{ key: 'approve', label: 'Approve' }, { key: 'reject', label: 'Reject' }]

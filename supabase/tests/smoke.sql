@@ -6488,14 +6488,13 @@ end $$;
 reset role;
 set app.test_uid = '';
 
--- 7. The rule the maintainer chose: a task is the people on it. Not the admin.
+-- 7. A task is the people on it — and the platform admin, who sees everything (0143, 2 Dec).
 set app.test_uid = '00000000-0000-0000-0000-000000000004';  -- Ada, platform admin
 set role authenticated;
 do $$
 begin
-  assert (select count(*) from public.tasks) = 0, 'an admin browsing sees no task she is not on';
-  assert (select count(*) from public.task_people) = 0, 'nor who is on one';
-  assert jsonb_array_length(public.my_tasks()->'mine') = 0, 'and has none of her own';
+  assert (select count(*) from public.tasks) > 0, 'the admin sees every task (0143)';
+  assert jsonb_array_length(public.my_tasks()->'mine') = 0, 'and still has none of her own';
 end $$;
 reset role;
 set app.test_uid = '';

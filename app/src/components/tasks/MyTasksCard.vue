@@ -46,7 +46,7 @@ const handedOut = computed(() => orderTasks(tasks.value.set_by_me).filter((t) =>
 
 function mayEdit(task: MyTask): boolean {
   // The same rule the database holds: the owner and whoever set it.
-  return task.person_id === auth.personId || task.created_by === auth.personId
+  return auth.isAdmin || task.person_id === auth.personId || task.created_by === auth.personId
 }
 
 async function load(): Promise<void> {

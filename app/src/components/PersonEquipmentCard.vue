@@ -390,7 +390,7 @@ watch(() => `${props.personId}|${props.companies.map((c) => c.id).join(',')}`, (
         </div>
         <div class="row-actions">
           <button
-            v-for="a in handoverActions(r, auth.personId)"
+            v-for="a in handoverActions(r, auth.personId, auth.isAdmin)"
             :key="a.key"
             class="button small-btn"
             :class="{ secondary: a.key !== 'accept' }"

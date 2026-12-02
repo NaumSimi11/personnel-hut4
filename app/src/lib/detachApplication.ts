@@ -76,3 +76,18 @@ export function friendlyDetachError(message: string): string {
   // detach_candidate_from_job raises sentences already written for a person.
   return message
 }
+
+export type TakeBackPlan = { mode: 'detach' | 'delete' | 'blocked'; reason: string | null }
+
+/**
+ * What Take back does (2 Dec: "give them freedom"). An untouched attachment is
+ * detached as before. Anything else is deleted outright (delete_job_application
+ * with p_force), after the dialog says why — only a hire stays on the record.
+ */
+export function takeBackPlan(row: DetachTarget, permitted: boolean): TakeBackPlan {
+  const verdict = detachable(row, permitted)
+  if (verdict.canDetach) return { mode: 'detach', reason: null }
+  if (!permitted || row.employment_period_id) return { mode: 'blocked', reason: verdict.reason }
+  const why = (verdict.reason ?? '').replace(/ (Reject or withdraw it instead|Take the owner off it first)\.$/, '')
+  return { mode: 'delete', reason: why }
+}

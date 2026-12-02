@@ -74,6 +74,9 @@ function submit(): void {
       <div class="eyebrow">{{ request.eyebrow ?? (asReason ? 'Reason' : 'Please confirm') }}</div>
       <h2 id="app-dialog-title">{{ request.title }}</h2>
       <p v-if="request.hint" class="hint">{{ request.hint }}</p>
+      <ul v-if="asConfirm?.items?.length" class="items" data-testid="dialog-items">
+        <li v-for="item in asConfirm.items" :key="item">{{ item }}</li>
+      </ul>
       <template v-if="asReason">
         <div v-if="asReason.value" class="field">
           <label for="dialog-value">{{ asReason.value.label }}</label>
@@ -89,6 +92,15 @@ function submit(): void {
         <button class="button secondary" type="button" data-testid="dialog-cancel" @click="cancel">
           {{ asConfirm?.cancelLabel ?? 'Cancel' }}
         </button>
+        <button
+          v-if="asConfirm?.alternativeLabel"
+          class="button secondary"
+          type="button"
+          data-testid="dialog-alternative"
+          @click="store.settle('alternative')"
+        >
+          {{ asConfirm.alternativeLabel }}
+        </button>
         <button class="button" :class="{ danger: request.danger }" type="submit" data-testid="dialog-confirm" :autofocus="!!asConfirm">
           {{ confirmLabel }}
         </button>
@@ -98,6 +110,7 @@ function submit(): void {
 </template>
 
 <style scoped>
+.items { margin: 0 0 12px; padding-left: 18px; font-size: 13px; color: var(--ink); display: grid; gap: 4px; }
 .app-dialog {
   border: 0;
   border-radius: 15px;

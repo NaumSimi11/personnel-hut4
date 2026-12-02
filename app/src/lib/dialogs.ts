@@ -36,6 +36,10 @@ export type ConfirmRequest = {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
+  /** Lines listed under the hint (what the action touches). */
+  items?: string[]
+  /** A second way out beside Confirm; choosing it answers 'alternative'. */
+  alternativeLabel?: string
 }
 
 export type DialogRequest = ReasonRequest | ConfirmRequest

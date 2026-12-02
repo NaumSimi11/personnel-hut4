@@ -14,8 +14,9 @@ import { SOURCE_FALLBACK_LABEL, contactBadge, contactState, longDate } from '@/l
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
 import { shortDate } from '@/lib/leave'
 import { todayDb } from '@/lib/compensation'
-import { countOf, detachable, friendlyDetachError } from '@/lib/detachApplication'
-import { candidateDeletable, friendlyHardDeleteError } from '@/lib/hardDelete'
+import { countOf, friendlyDetachError, takeBackPlan } from '@/lib/detachApplication'
+import { FILE_BUCKET } from '@/lib/applicationFiles'
+import { candidateRemovePlan, friendlyHardDeleteError } from '@/lib/hardDelete'
 import { missingRecordMessage } from '@/lib/missingRecord'
 import { closedOutcome, closureLine, stageName, statusLabels } from '@/lib/stageStatuses'
 
@@ -212,7 +213,7 @@ function stageBadgeClass(stage: string, inPlay: boolean): string {
  * The database decides (0074); this only lets the row say so in advance.
  */
 function detachVerdict(a: ApplicationRow) {
-  return detachable(
+  return takeBackPlan(
     {
       stage_key: a.stage_key,
       sub_status_key: a.sub_status_key,
@@ -231,7 +232,12 @@ function detachVerdict(a: ApplicationRow) {
 }
 
 async function detach(a: ApplicationRow): Promise<void> {
-  if (!detachVerdict(a).canDetach) return
+  const plan = detachVerdict(a)
+  if (plan.mode === 'blocked') return
+  if (plan.mode === 'delete') {
+    await takeBackAnyway(a, plan.reason ?? '')
+    return
+  }
   const ok = await dialogs.confirmAction({
     title: `Take ${candidate.value?.full_name ?? 'this candidate'} off ${a.job?.title ?? 'this job'}?`,
     hint: 'Nothing has happened on it yet, so nothing is lost. The person stays in the pool and on their other jobs.',
@@ -246,6 +252,36 @@ async function detach(a: ApplicationRow): Promise<void> {
   if (err) {
     actionError.value = friendlyDetachError(err.message)
     return
+  }
+  await load()
+}
+
+/** Take back what already moved on: the application goes, with what hangs off it (delete_job_application, forced). */
+async function takeBackAnyway(a: ApplicationRow, why: string): Promise<void> {
+  const attached = [
+    countOf(a.interviews) && `${countOf(a.interviews)} interview${countOf(a.interviews) === 1 ? '' : 's'}`,
+    countOf(a.offers) && `${countOf(a.offers)} offer${countOf(a.offers) === 1 ? '' : 's'}`,
+    countOf(a.application_files) && `${countOf(a.application_files)} file${countOf(a.application_files) === 1 ? '' : 's'}`,
+  ].filter(Boolean)
+  const ok = await dialogs.confirmAction({
+    title: `Take ${candidate.value?.full_name ?? 'this candidate'} off ${a.job?.title ?? 'this job'}?`,
+    hint: `${why} Taking it back deletes this application and its history${attached.length ? `, with ${attached.join(', ')}` : ''}. The person stays in the pool and on their other jobs. To keep the record instead, reject or withdraw them on the job.`,
+    confirmLabel: 'Take it back anyway',
+    danger: true,
+  })
+  if (!ok) return
+  actionError.value = null
+  busy.value = true
+  const { data, error: err } = await supabase.rpc('delete_job_application', { p_application_id: a.id, p_force: true })
+  busy.value = false
+  if (err) {
+    actionError.value = friendlyDetachError(err.message)
+    return
+  }
+  const paths = ((data ?? {}) as { storage_paths?: string[] }).storage_paths ?? []
+  if (paths.length) {
+    const { error: fileErr } = await supabase.storage.from(FILE_BUCKET).remove(paths)
+    if (fileErr) console.error('Application files not removed:', fileErr.message)
   }
   await load()
 }
@@ -350,41 +386,76 @@ async function saveDetails(): Promise<void> {
  * Archive, which is what it has always been (plan 063).
  */
 const deleteVerdict = computed(() =>
-  candidateDeletable(
+  candidateRemovePlan(
     {
       applications: applications.value.length,
       notes: countOf(candidate.value?.candidate_notes),
       files: countOf(candidate.value?.candidate_files),
       do_not_contact: candidate.value?.do_not_contact ?? false,
+      hired: applications.value.some((a) => a.stage_key === 'hired' || Boolean(a.employment_period_id)),
     },
     canEditPool.value,
   ),
 )
 
+/** Each application, as the choice dialog lists it: "test naum · Offer · Offer declined". */
+function applicationLine(a: ApplicationRow): string {
+  const status = a.sub_status_key ? labels.value[a.sub_status_key] : null
+  return [a.job?.title ?? 'A job', stageName(a.stage_key), status].filter(Boolean).join(' · ')
+}
+
 async function remove(): Promise<void> {
-  if (!candidate.value || !deleteVerdict.value.canDelete) return
-  const ok = await dialogs.confirmAction({
-    title: `Delete ${candidate.value.full_name}?`,
-    hint: 'Nothing is attached to this record, so nothing is lost. This cannot be undone — archive instead if you only want them out of the pool.',
-    confirmLabel: 'Delete candidate',
+  const c = candidate.value
+  const plan = deleteVerdict.value
+  if (!c || plan.mode === 'blocked') return
+  if (plan.mode === 'delete') {
+    const ok = await dialogs.confirmAction({
+      title: `Delete ${c.full_name}?`,
+      hint: 'Nothing is attached to this record, so nothing is lost. This cannot be undone — archive instead if you only want them out of the pool.',
+      confirmLabel: 'Delete candidate',
+      danger: true,
+    })
+    if (ok) await deleteCandidate(false)
+    return
+  }
+  const notes = countOf(c.candidate_notes)
+  const files = countOf(c.candidate_files)
+  const extra = [notes && `${notes} note${notes === 1 ? '' : 's'}`, files && `${files} document${files === 1 ? '' : 's'}`].filter(Boolean)
+  const answer = await dialogs.chooseAction({
+    eyebrow: 'Talent pool',
+    title: `Archive or delete ${c.full_name}?`,
+    hint: `${applications.value.length ? 'They are on these positions.' : 'There is something on record about them.'} Archive keeps everything and takes them out of the pool. Delete removes them from every position${extra.length ? `, with ${extra.join(' and ')}` : ''}, and cannot be undone.${c.do_not_contact ? ' They asked never to be contacted; deleting forgets that.' : ''}`,
+    items: applications.value.map(applicationLine),
+    alternativeLabel: 'Archive',
+    confirmLabel: 'Delete everything',
     danger: true,
   })
-  if (!ok) return
+  if (answer === 'alternative') await setArchived(true, false)
+  else if (answer === true) await deleteCandidate(true)
+}
+
+async function deleteCandidate(force: boolean): Promise<void> {
+  if (!candidate.value) return
   actionError.value = null
   busy.value = true
-  const { error: err } = await supabase.rpc('delete_candidate', { p_candidate_id: candidate.value.id })
+  const { data, error: err } = await supabase.rpc('delete_candidate', { p_candidate_id: candidate.value.id, p_force: force })
   busy.value = false
   if (err) {
     actionError.value = friendlyHardDeleteError(err.message)
     return
   }
+  const paths = ((data ?? {}) as { storage_paths?: string[] }).storage_paths ?? []
+  if (paths.length) {
+    const { error: fileErr } = await supabase.storage.from(FILE_BUCKET).remove(paths)
+    if (fileErr) console.error('Candidate files not removed:', fileErr.message)
+  }
   void router.push({ name: 'hiring', query: { tab: 'pool' } })
 }
 
-async function setArchived(archived: boolean): Promise<void> {
+async function setArchived(archived: boolean, ask = true): Promise<void> {
   if (!candidate.value) return
   const c = candidate.value
-  if (archived) {
+  if (archived && ask) {
     const ok = await dialogs.confirmAction({
       eyebrow: 'Talent pool',
       title: `Archive ${c.full_name}?`,
@@ -468,8 +539,12 @@ onMounted(load)
             v-if="canEditPool"
             class="button secondary danger-text"
             type="button"
-            :disabled="busy || !deleteVerdict.canDelete"
-            :title="deleteVerdict.reason ?? 'Nothing is attached to this record, so it can go.'"
+            :disabled="busy || deleteVerdict.mode === 'blocked'"
+            :title="deleteVerdict.mode === 'blocked'
+              ? (deleteVerdict.reason ?? '')
+              : deleteVerdict.mode === 'choose'
+                ? `${deleteVerdict.reason} You will be asked to archive or delete everything.`
+                : 'Nothing is attached to this record, so it can go.'"
             data-testid="candidate-delete"
             @click="remove"
           >
@@ -486,8 +561,8 @@ onMounted(load)
               <div>
                 <h2>Applications</h2>
                 <p>
-                  Every job this person applied to in your companies, newest first. An attachment nobody has acted on
-                  yet can be taken back; once anything has happened, reject or withdraw it instead.
+                  Every job this person applied to in your companies, newest first. Take back removes them from a job;
+                  once anything has happened it deletes that application, so reject or withdraw instead to keep the record.
                 </p>
               </div>
             </div>
@@ -520,8 +595,12 @@ onMounted(load)
                 <button
                   class="button secondary small-btn danger-text"
                   type="button"
-                  :disabled="!detachVerdict(a).canDetach || busy"
-                  :title="detachVerdict(a).reason ?? 'Nothing has happened on this yet, so it can be taken back.'"
+                  :disabled="detachVerdict(a).mode === 'blocked' || busy"
+                  :title="detachVerdict(a).mode === 'blocked'
+                    ? (detachVerdict(a).reason ?? '')
+                    : detachVerdict(a).mode === 'delete'
+                      ? `${detachVerdict(a).reason} Taking it back deletes the application.`
+                      : 'Nothing has happened on this yet, so it can be taken back.'"
                   :data-testid="`candidate-detach-${a.id}`"
                   @click="detach(a)"
                 >

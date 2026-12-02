@@ -139,6 +139,21 @@ test('declined → red everywhere → Reopen → Withdraw application', async ({
   await expect(page.getByTestId('sub-badge')).toHaveClass(/red/)
   await expect(page.getByTestId('reopen-application')).toBeVisible()
 
+  // 4b. Take back on the talent pool works even though the application moved on:
+  //     it says why, then deletes that application (2 Dec).
+  const db2 = serviceClient()
+  const { data: job2 } = await db2.from('jobs').insert({ company_id: (await db2.from('jobs').select('company_id').eq('id', jobId).single()).data!.company_id, title: JOB_TITLE, status: 'open' }).select('id').single()
+  const { data: app2 } = await db2.from('applications')
+    .insert({ job_id: job2!.id, company_id: (await db2.from('jobs').select('company_id').eq('id', jobId).single()).data!.company_id, candidate_id: candidateId, stage_key: 'interview', sub_status_key: 'interview_hr', owner_id: null })
+    .select('id').single()
+  await page.goto(`/hiring/candidates/${candidateId}`)
+  await expect(page.getByTestId(`candidate-detach-${app2!.id}`)).toBeEnabled()
+  await page.getByTestId(`candidate-detach-${app2!.id}`).click()
+  await expect(page.getByText('Take it back anyway')).toBeVisible()
+  await page.getByTestId('dialog-confirm').click()
+  await expect(page.getByTestId(`candidate-detach-${app2!.id}`)).toHaveCount(0)
+  await db2.from('jobs').delete().eq('id', job2!.id)
+
   // 5. A closed job goes with its candidates; the candidate stays in the pool.
   const closed = await serviceClient().from('jobs').update({ status: 'closed' }).eq('id', jobId)
   if (closed.error) throw new Error(closed.error.message)

@@ -114,6 +114,9 @@ const viewer = {
     return auth.personId
   },
   can: (companyId: string, cap: string) => auth.can(companyId, cap),
+  get isAdmin() {
+    return auth.isAdmin
+  },
 }
 const queueBadgeClass = computed(() => (queueRows.value.length > 0 ? 'amber' : 'green'))
 const sections = computed(() => dashboardSections(auth))

@@ -17,7 +17,7 @@ export type QueueRow = {
   to: RouteLocationRaw
 }
 
-export type Viewer = { personId: string | null; can: (companyId: string, cap: string) => boolean }
+export type Viewer = { personId: string | null; can: (companyId: string, cap: string) => boolean; isAdmin?: boolean }
 
 type Named = { full_name: string } | null
 type Company = { name: string } | null
@@ -30,7 +30,7 @@ export type CompensationQueueRow = {
 
 export function compensationToRows(rows: CompensationQueueRow[], viewer: Viewer): QueueRow[] {
   return rows
-    .filter((r) => r.period && viewer.can(r.period.company_id, 'salary.approve') && r.proposed_by !== viewer.personId)
+    .filter((r) => r.period && viewer.can(r.period.company_id, 'salary.approve') && (viewer.isAdmin || r.proposed_by !== viewer.personId))
     .map((r) => ({
       id: `comp-${r.id}`,
       title: `Compensation: ${r.period!.person?.full_name ?? '—'}`,
@@ -130,7 +130,7 @@ export type PayrollQueueRow = {
 
 export function payrollToRows(rows: PayrollQueueRow[], viewer: Viewer): QueueRow[] {
   return rows
-    .filter((r) => viewer.can(r.company_id, 'payroll.approve') && r.prepared_by !== viewer.personId)
+    .filter((r) => viewer.can(r.company_id, 'payroll.approve') && (viewer.isAdmin || r.prepared_by !== viewer.personId))
     .map((r) => ({
       id: `payroll-${r.id}`,
       title: `Payroll: ${r.period_start} → ${r.period_end} ${r.currency}`,

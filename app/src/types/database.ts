@@ -5867,7 +5867,7 @@ export type Database = {
       }
       create_employee: { Args: { p: Json }; Returns: Json }
       dashboard_snapshot: { Args: { p_days?: number }; Returns: Json }
-      delete_candidate: { Args: { p_candidate_id: string }; Returns: Json }
+      delete_candidate: { Args: { p_candidate_id: string; p_force?: boolean }; Returns: Json }
       delete_notifications: { Args: { p_ids?: string[]; p_where?: string }; Returns: number }
       delete_policy: { Args: { p_policy_id: string }; Returns: Json }
       delete_person: { Args: { p_person_id: string; p_force?: boolean }; Returns: Json }

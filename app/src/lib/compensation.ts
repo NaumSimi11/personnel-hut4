@@ -71,10 +71,11 @@ export function compensationActions(
   record: { status: string; proposed_by: string | null },
   personId: string | null,
   can: (cap: string) => boolean,
+  isAdmin = false,
 ): CompensationAction[] {
   if (record.status !== 'proposed') return []
   if (!can('salary.approve')) return []
-  if (personId === null || record.proposed_by === personId) return []
+  if (personId === null || (record.proposed_by === personId && !isAdmin)) return []
   return [
     { to: 'approved', label: 'Approve' },
     { to: 'rejected', label: 'Reject' },

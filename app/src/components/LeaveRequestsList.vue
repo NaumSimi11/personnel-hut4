@@ -136,11 +136,11 @@ async function openDoc(d: AttachedDoc): Promise<void> {
 }
 
 function actionsFor(r: LeaveRequestRow): LeaveAction[] {
-  return leaveActions(r, { personId: auth.personId, canApprove: auth.can(r.company_id, 'leave.approve') }, today.value)
+  return leaveActions(r, { personId: auth.personId, canApprove: auth.can(r.company_id, 'leave.approve'), isAdmin: auth.isAdmin }, today.value)
 }
 
 function canAnswerAsk(r: LeaveRequestRow): boolean {
-  return cancellationState(r) === 'open' && auth.can(r.company_id, 'leave.approve') && auth.personId !== r.person_id
+  return cancellationState(r) === 'open' && auth.can(r.company_id, 'leave.approve') && (auth.isAdmin || auth.personId !== r.person_id)
 }
 
 function badgeClass(r: LeaveRequestRow): string {

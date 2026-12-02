@@ -384,7 +384,7 @@ onMounted(load)
             </p>
           </div>
           <button
-            v-for="a in handoverActions(pending, auth.personId)"
+            v-for="a in handoverActions(pending, auth.personId, auth.isAdmin)"
             :key="a.key"
             class="button secondary small-btn"
             type="button"

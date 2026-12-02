@@ -12,6 +12,7 @@ import TalentPoolPanel from '@/components/hiring/TalentPoolPanel.vue'
 import LabelsPanel from '@/components/hiring/LabelsPanel.vue'
 import { arrivalId, revealByTestId } from '@/lib/arrival'
 import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
+import { FILE_BUCKET } from '@/lib/applicationFiles'
 import { filterChips, requestsIn, statusFromQuery, type RequestFilter } from '@/lib/requestFilters'
 import MyApprovalsPanel from '@/components/hiring/MyApprovalsPanel.vue'
 import ApprovalRoutesPanel from '@/components/hiring/ApprovalRoutesPanel.vue'
@@ -151,20 +152,44 @@ function stamp(iso: string): string {
  */
 function deleteVerdict(r: HiringRequestRow) {
   const permitted = mayDeleteHiringRequests((c) => auth.can(r.company_id, c))
-  return requestDeletable({ hasJob: Boolean(jobFor(r)), status: r.status }, permitted)
+  return requestDeletable({ jobStatus: jobFor(r)?.status ?? null, status: r.status }, permitted)
+}
+
+/** Its closed job first, with the job's applications (0141); false and the error shown when refused. */
+async function removeJobOf(r: HiringRequestRow): Promise<boolean> {
+  const job = jobFor(r)
+  if (!job) return true
+  const { data, error: err } = await supabase.rpc('delete_closed_job', { p_job_id: job.id })
+  if (err) {
+    actionError.value = err.message
+    console.error('Delete closed job failed:', err.message)
+    return false
+  }
+  const paths = ((data ?? {}) as { storage_paths?: string[] }).storage_paths ?? []
+  if (paths.length) {
+    const { error: fileErr } = await supabase.storage.from(FILE_BUCKET).remove(paths)
+    if (fileErr) console.error('Application files not removed:', fileErr.message)
+  }
+  return true
 }
 
 async function removeRequest(r: HiringRequestRow): Promise<void> {
   if (!deleteVerdict(r).canDelete) return
   const ok = await dialogs.confirmAction({
     title: `Delete "${r.title}"?`,
-    hint: 'No job was opened from it, so nothing is lost. This cannot be undone.',
+    hint: jobFor(r)
+      ? 'Its closed job goes too, with its candidates\' applications, interviews, offers and files. The candidates stay in the talent pool. This cannot be undone.'
+      : 'No job was opened from it, so nothing is lost. This cannot be undone.',
     confirmLabel: 'Delete request',
     danger: true,
   })
   if (!ok) return
   actionError.value = null
   busyId.value = r.id
+  if (!(await removeJobOf(r))) {
+    busyId.value = null
+    return
+  }
   // `.select()` so a delete the policies filtered away is not reported as a
   // success: PostgREST returns no error for a row it simply could not see.
   const { data, error: err } = await supabase.from('hiring_requests').delete().eq('id', r.id).select('id')

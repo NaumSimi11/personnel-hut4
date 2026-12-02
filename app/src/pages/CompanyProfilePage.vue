@@ -245,10 +245,11 @@ function jobVerdict(job: JobRow) {
   return jobDeletable({ applications: jobApplications(job) }, mayDeleteJobs.value, seesApplications.value)
 }
 function requestVerdict(request: HiringRequestRow) {
-  return requestDeletable(
-    { hasJob: jobs.value.some((j) => j.hiring_request_id === request.id), status: request.status },
-    mayDeleteRequests.value,
-  )
+  // A request with a job is deleted from Hiring → Hiring requests, where its closed job goes with it.
+  if (jobs.value.some((j) => j.hiring_request_id === request.id)) {
+    return { canDelete: false, reason: 'A job was opened from this request. Delete it from Hiring → Hiring requests, where its closed job goes with it.' }
+  }
+  return requestDeletable({ jobStatus: null, status: request.status }, mayDeleteRequests.value)
 }
 
 async function removeHiring(table: 'jobs' | 'hiring_requests', id: string): Promise<void> {

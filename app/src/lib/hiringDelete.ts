@@ -55,10 +55,14 @@ export function mayDeleteHiringRequests(can: (capability: string) => boolean): b
 }
 
 /** A request goes only once it ended (cancelled or rejected) and no job came of it. */
-export function requestDeletable(request: { hasJob: boolean; status: string }, permitted: boolean): DeleteVerdict {
+export function requestDeletable(request: { jobStatus: string | null; status: string }, permitted: boolean): DeleteVerdict {
   if (!permitted) return { canDelete: false, reason: 'Only HR can delete a hiring request.' }
-  if (request.hasJob) {
-    return { canDelete: false, reason: 'A job was opened from this request, so it cannot be deleted. Delete the job first.' }
+  // 2 Dec: a closed job goes with its request (delete_closed_job, 0141).
+  if (request.jobStatus === 'filled') {
+    return { canDelete: false, reason: 'Someone was hired through its job, so it stays as their record.' }
+  }
+  if (request.jobStatus && request.jobStatus !== 'closed') {
+    return { canDelete: false, reason: 'Its job is still active. Close the job first; then the request and its job can be deleted together.' }
   }
   if (!ENDED_STATUSES.has(request.status)) {
     return { canDelete: false, reason: 'Only a cancelled or rejected request can be deleted. Cancel it first.' }

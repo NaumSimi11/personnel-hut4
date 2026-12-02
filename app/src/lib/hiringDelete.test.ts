@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { friendlyDeleteError, jobDeletable, mayDeleteHiringRequests, requestDeletable } from './hiringDelete'
+import { friendlyDeleteError, jobDeletable, jobPageDelete, mayDeleteHiringRequests, requestDeletable } from './hiringDelete'
 
 describe('jobDeletable', () => {
   it('allows a job nobody has applied to', () => {
@@ -80,5 +80,24 @@ describe('friendlyDeleteError', () => {
 
   it('passes anything else through unchanged', () => {
     expect(friendlyDeleteError('connection reset')).toBe('connection reset')
+  })
+})
+
+describe('jobPageDelete', () => {
+  it('an empty job goes as before, whatever its status', () => {
+    expect(jobPageDelete({ status: 'open', applications: 0, hired: 0 })).toEqual({ canDelete: true, withCandidates: false, reason: null })
+  })
+  it('a closed job goes with its candidates', () => {
+    expect(jobPageDelete({ status: 'closed', applications: 3, hired: 0 })).toEqual({ canDelete: true, withCandidates: true, reason: null })
+  })
+  it('a closed job with a hire stays, and says why', () => {
+    const v = jobPageDelete({ status: 'closed', applications: 2, hired: 1 })
+    expect(v.canDelete).toBe(false)
+    expect(v.reason).toMatch(/hired/)
+  })
+  it('a job with candidates that is not closed asks to close it first', () => {
+    const v = jobPageDelete({ status: 'open', applications: 1, hired: 0 })
+    expect(v.canDelete).toBe(false)
+    expect(v.reason).toMatch(/Close/)
   })
 })

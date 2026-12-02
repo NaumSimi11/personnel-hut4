@@ -138,4 +138,17 @@ test('declined → red everywhere → Reopen → Withdraw application', async ({
   await expect(page.getByTestId('sub-badge')).toHaveText('Withdrew')
   await expect(page.getByTestId('sub-badge')).toHaveClass(/red/)
   await expect(page.getByTestId('reopen-application')).toBeVisible()
+
+  // 5. A closed job goes with its candidates; the candidate stays in the pool.
+  const closed = await serviceClient().from('jobs').update({ status: 'closed' }).eq('id', jobId)
+  if (closed.error) throw new Error(closed.error.message)
+  await page.goto(`/hiring/jobs/${jobId}`)
+  await expect(page.getByTestId('job-delete')).toBeEnabled()
+  await page.getByTestId('job-delete').click()
+  await page.getByTestId('dialog-confirm').click()
+  await page.waitForURL(/\/hiring\?.*tab=openings/)
+  const { data: gone } = await serviceClient().from('jobs').select('id').eq('id', jobId)
+  expect(gone ?? []).toHaveLength(0)
+  const { data: kept } = await serviceClient().from('candidates').select('id').eq('id', candidateId)
+  expect(kept ?? []).toHaveLength(1)
 })

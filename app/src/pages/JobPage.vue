@@ -28,6 +28,8 @@ import {
 } from '@/lib/jobWorkspace'
 import { JOB_TABS, jobBackWaiting, legacyTab, liveChannelOnReadyJob, manualJobStatusOptions, type JobBackTarget, type JobTabId } from '@/lib/hiringFlow'
 import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
+import { jobPageDelete } from '@/lib/hiringDelete'
+import { FILE_BUCKET } from '@/lib/applicationFiles'
 
 /**
  * One approved role's workspace, in four tabs a recruiter works left to
@@ -369,34 +371,61 @@ async function onHired(): Promise<void> {
 }
 
 /**
- * Delete the job itself, once its applicant list is empty (plan 064).
- *
- * The database is the rule — `applications.job_id` is NO ACTION, so a job
- * anybody applied to cannot go — and the button says the count rather than
- * simply refusing, because the way out is the Delete on each row above.
+ * Delete the job itself (plan 064, 0141). An empty job goes straight from
+ * the table; a closed one goes with its candidates' applications through
+ * delete_closed_job, which hands back the files Storage still holds.
  */
+const deleteVerdict = computed(() =>
+  jobPageDelete({ status: job.value?.status ?? '', applications: counts.value.total, hired: counts.value.hired }),
+)
+
+async function deleteEmpty(id: string): Promise<boolean> {
+  const { data, error: err } = await supabase.from('jobs').delete().eq('id', id).select('id')
+  if (err) {
+    statusError.value = friendlyJobsError(err.message)
+    return false
+  }
+  // A row the policies filtered away comes back with no error and no rows.
+  if (!data?.length) {
+    statusError.value = 'That job was not deleted — you may not have permission to.'
+    return false
+  }
+  return true
+}
+
+async function deleteWithCandidates(id: string): Promise<boolean> {
+  const { data, error: err } = await supabase.rpc('delete_closed_job', { p_job_id: id })
+  if (err) {
+    statusError.value = err.message
+    console.error('Delete closed job failed:', err.message)
+    return false
+  }
+  const paths = ((data ?? {}) as { storage_paths?: string[] }).storage_paths ?? []
+  if (paths.length) {
+    const { error: fileErr } = await supabase.storage.from(FILE_BUCKET).remove(paths)
+    if (fileErr) console.error('Application files not removed:', fileErr.message)
+  }
+  return true
+}
+
 async function removeJob(): Promise<void> {
-  if (!job.value || counts.value.total > 0) return
+  if (!job.value || !deleteVerdict.value.canDelete) return
+  const total = counts.value.total
+  const withCandidates = deleteVerdict.value.withCandidates
   const ok = await dialogs.confirmAction({
     title: `Delete ${job.value.title}?`,
-    hint: 'Its applicant list is empty, so nothing is lost. This cannot be undone — close it instead if you only want it out of the way.',
+    hint: withCandidates
+      ? `This also deletes its ${total} application${total === 1 ? '' : 's'}, with their interviews, offers, files and history. The candidates stay in the talent pool. This cannot be undone.`
+      : 'Its applicant list is empty, so nothing is lost. This cannot be undone — close it instead if you only want it out of the way.',
     confirmLabel: 'Delete job',
     danger: true,
   })
   if (!ok) return
   statusError.value = null
   statusBusy.value = true
-  const { data, error: err } = await supabase.from('jobs').delete().eq('id', job.value.id).select('id')
+  const removed = withCandidates ? await deleteWithCandidates(job.value.id) : await deleteEmpty(job.value.id)
   statusBusy.value = false
-  if (err) {
-    statusError.value = friendlyJobsError(err.message)
-    return
-  }
-  // A row the policies filtered away comes back with no error and no rows.
-  if (!data?.length) {
-    statusError.value = 'That job was not deleted — you may not have permission to.'
-    return
-  }
+  if (!removed) return
   void router.push({ name: 'hiring', query: { tab: 'openings' } })
 }
 
@@ -529,10 +558,10 @@ onMounted(async () => {
               <button
                 class="button secondary small-btn danger-text"
                 type="button"
-                :disabled="statusBusy || counts.total > 0"
-                :title="counts.total > 0
-                  ? `${counts.total} application${counts.total === 1 ? '' : 's'} on this job. Delete them first, from the list below.`
-                  : 'Nothing was ever received for this job, so it can go.'"
+                :disabled="statusBusy || !deleteVerdict.canDelete"
+                :title="deleteVerdict.reason ?? (deleteVerdict.withCandidates
+                  ? 'A closed job can go with its candidates\' applications.'
+                  : 'Nothing was ever received for this job, so it can go.')"
                 data-testid="job-delete"
                 @click="removeJob"
               >

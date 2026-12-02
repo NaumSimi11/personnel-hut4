@@ -9,15 +9,24 @@ const req = (status: string) => ({ status, requested_by: 'me', company_id: 'A' }
 describe('request lifecycle', () => {
   it('lets HR or the requester hold a pending or approved request', () => {
     // D10 + HR 26 Nov: On hold is for the job only; a request is never put on hold.
-    expect(lifecycleActions(req('approved'), hr)).toEqual({ hold: false, resume: false, cancel: true })
-    expect(lifecycleActions(req('submitted'), requester)).toEqual({ hold: false, resume: false, cancel: true })
-    expect(lifecycleActions(req('approved'), bystander)).toEqual({ hold: false, resume: false, cancel: false })
+    expect(lifecycleActions(req('approved'), hr)).toEqual({ hold: false, resume: false, cancel: true, reopen: false })
+    expect(lifecycleActions(req('submitted'), requester)).toEqual({ hold: false, resume: false, cancel: true, reopen: false })
+    expect(lifecycleActions(req('approved'), bystander)).toEqual({ hold: false, resume: false, cancel: false, reopen: false })
   })
 
   it('offers resume on hold, and nothing on a final request', () => {
-    expect(lifecycleActions(req('on_hold'), hr)).toEqual({ hold: false, resume: true, cancel: true })
-    for (const s of ['filled', 'cancelled', 'rejected']) expect(lifecycleActions(req(s), hr)).toEqual({ hold: false, resume: false, cancel: false })
-    expect(lifecycleActions(req('draft'), requester)).toEqual({ hold: false, resume: false, cancel: true })
+    expect(lifecycleActions(req('on_hold'), hr)).toEqual({ hold: false, resume: true, cancel: true, reopen: false })
+    for (const s of ['filled', 'cancelled', 'rejected']) expect(lifecycleActions(req(s), hr)).toEqual({ hold: false, resume: false, cancel: false, reopen: false })
+    expect(lifecycleActions(req('draft'), requester)).toEqual({ hold: false, resume: false, cancel: true, reopen: false })
+  })
+
+  it('offers reopen on a cancelled request that had been approved, to HR or the requester', () => {
+    const cancelled = { ...req('cancelled'), history: [{ kind: 'submitted' }, { kind: 'approved' }, { kind: 'cancelled' }] }
+    expect(lifecycleActions(cancelled, hr).reopen).toBe(true)
+    expect(lifecycleActions(cancelled, requester).reopen).toBe(true)
+    expect(lifecycleActions(cancelled, bystander).reopen).toBe(false)
+    const neverApproved = { ...req('cancelled'), history: [{ kind: 'submitted' }, { kind: 'cancelled' }] }
+    expect(lifecycleActions(neverApproved, hr).reopen).toBe(false)
   })
 
   it('counts the review date in days, across a month end', () => {

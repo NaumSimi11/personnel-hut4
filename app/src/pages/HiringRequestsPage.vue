@@ -11,6 +11,8 @@ import ApplicantsPanel from '@/components/hiring/ApplicantsPanel.vue'
 import TalentPoolPanel from '@/components/hiring/TalentPoolPanel.vue'
 import LabelsPanel from '@/components/hiring/LabelsPanel.vue'
 import { arrivalId, revealByTestId } from '@/lib/arrival'
+import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
+import { filterChips, requestsIn, statusFromQuery, type RequestFilter } from '@/lib/requestFilters'
 import MyApprovalsPanel from '@/components/hiring/MyApprovalsPanel.vue'
 import ApprovalRoutesPanel from '@/components/hiring/ApprovalRoutesPanel.vue'
 import HiringSettingsPanel from '@/components/hiring/HiringSettingsPanel.vue'
@@ -26,6 +28,7 @@ import {
   holdRequest,
   lifecycleActions,
   requestStatusLabel,
+  reopenRequest,
   resumeRequest,
   reviewDate,
 } from '@/lib/requestLifecycle'
@@ -88,6 +91,13 @@ function selectTab(id: TabId): void {
   void router.replace({ query: { ...route.query, tab: id } })
 }
 const requests = ref<HiringRequestRow[]>([])
+// One click-filter per status present; ?status= keeps the choice in the link.
+const statusFilter = computed<RequestFilter>(() => statusFromQuery(route.query.status))
+const chips = computed(() => filterChips(requests.value))
+const shown = computed(() => requestsIn(requests.value, statusFilter.value))
+function pickStatus(key: RequestFilter): void {
+  void router.replace({ query: { ...route.query, status: key === 'all' ? undefined : key } })
+}
 const decideDialog = ref<InstanceType<typeof DecideHiringRequestDialog> | null>(null)
 const notice = ref<string | null>(null)
 const openHistory = ref<Record<string, boolean>>({})
@@ -286,12 +296,24 @@ async function cancelIt(row: HiringRequestRow): Promise<void> {
   const answer = await dialogs.askReason({
     title: `Cancel "${row.title}"?`,
     eyebrow: 'Hiring request',
-    hint: 'Its open job openings close with this reason. Cancelling is final; a new request can be raised later.',
+    hint: 'Its open job openings close with this reason. If it was approved, HR or the requester can reopen it later.',
     label: 'Why it is cancelled',
     confirmLabel: 'Cancel request',
   })
   if (!answer) return
   await runLifecycle(row, () => cancelRequest(row.id, answer.reason), cancelNotice)
+}
+
+async function reopenIt(row: HiringRequestRow): Promise<void> {
+  const ok = await dialogs.confirmAction({
+    title: `Reopen "${row.title}"?`,
+    hint: 'It goes back to Approved. Job openings its cancel closed come back with their candidates.',
+    confirmLabel: 'Reopen',
+  })
+  if (!ok) return
+  await runLifecycle(row, () => reopenRequest(row.id), (data) =>
+    Number(data.jobs_reopened ?? 0) ? 'Request reopened; its job opening is back.' : 'Request reopened.',
+  )
 }
 
 async function runLifecycle(
@@ -437,7 +459,20 @@ onMounted(async () => {
           No hiring requests yet. Request a hire to start the journey.
         </div>
         <div v-else>
-          <div v-for="r in requests" :key="r.id" class="request-row" :data-testid="`request-${r.id}`">
+          <nav class="status-chips" aria-label="Filter by status">
+            <button
+              v-for="c in chips"
+              :key="c.key"
+              type="button"
+              class="status-chip"
+              :class="{ active: statusFilter === c.key }"
+              :aria-pressed="statusFilter === c.key"
+              :data-testid="`request-filter-${c.key}`"
+              @click="pickStatus(c.key)"
+            >{{ c.label }} <span class="count">{{ c.count }}</span></button>
+          </nav>
+          <div v-if="!shown.length" class="empty">No hiring requests with this status.</div>
+          <div v-for="r in shown" :key="r.id" class="request-row" :data-testid="`request-${r.id}`">
             <div class="row-text">
               <strong>{{ r.title }}</strong>
               <small>
@@ -470,7 +505,15 @@ onMounted(async () => {
                 </li>
               </ol>
             </div>
-            <span class="badge" :class="badgeClass(r.status)">{{ requestStatusLabel(r.status) }}</span>
+            <span class="badges">
+              <span class="badge" :class="badgeClass(r.status)">{{ requestStatusLabel(r.status) }}</span>
+              <span
+                v-if="jobFor(r)"
+                class="badge"
+                :class="jobFor(r)!.status === 'closed' ? 'red' : badgeClass(jobFor(r)!.status)"
+                :data-testid="`request-job-status-${r.id}`"
+              >Job: {{ JOB_STATUS_LABEL[jobFor(r)!.status] ?? jobFor(r)!.status }}</span>
+            </span>
             <div class="row-actions">
               <button
                 v-if="mayDeleteHiringRequests((c) => auth.can(r.company_id, c))"
@@ -484,11 +527,12 @@ onMounted(async () => {
                 Delete
               </button>
             </div>
-            <div v-if="actionsFor(r).hold || actionsFor(r).resume || actionsFor(r).cancel" class="row-actions">
+            <div v-if="actionsFor(r).hold || actionsFor(r).resume || actionsFor(r).cancel || actionsFor(r).reopen" class="row-actions">
               <button v-if="r.status === 'approved'" class="button secondary small-btn" type="button" :disabled="busyId === r.id" :data-testid="`amend-request-${r.id}`" @click="requestDialog?.openAmend(r)">Change</button>
               <button v-if="actionsFor(r).hold" class="button secondary small-btn" type="button" :disabled="busyId === r.id" :data-testid="`hold-request-${r.id}`" @click="hold(r)">Put on hold</button>
               <button v-if="actionsFor(r).resume" class="button small-btn" type="button" :disabled="busyId === r.id" :data-testid="`resume-request-${r.id}`" @click="resume(r)">Resume</button>
               <button v-if="actionsFor(r).cancel" class="button secondary small-btn danger-text" type="button" :disabled="busyId === r.id" :data-testid="`cancel-request-${r.id}`" @click="cancelIt(r)">Cancel request</button>
+              <button v-if="actionsFor(r).reopen" class="button small-btn" type="button" :disabled="busyId === r.id" :data-testid="`reopen-request-${r.id}`" @click="reopenIt(r)">Reopen</button>
             </div>
             <div v-if="canRevise(r)" class="row-actions">
               <button class="button small-btn" type="button" :disabled="busyId === r.id" @click="revise(r)">Edit and resubmit</button>
@@ -538,6 +582,9 @@ onMounted(async () => {
                 Open job
               </button>
             </div>
+            <div v-if="r.status !== 'approved' && jobFor(r)" class="row-actions">
+              <button class="button secondary small-btn" type="button" :data-testid="`open-job-${r.id}`" @click="openJob(jobFor(r)!.id)">Open job</button>
+            </div>
           </div>
         </div>
       </template>
@@ -549,6 +596,11 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.status-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px 24px; border-bottom: 1px solid #edf0eb; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; color: var(--muted); background: #fff; border: 1px solid var(--line); cursor: pointer; }
+.status-chip.active { color: #fff; background: var(--green); border-color: var(--green); font-weight: 600; }
+.status-chip .count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: #0000000f; }
+.badges { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .page-head {
   display: flex;
   align-items: center;

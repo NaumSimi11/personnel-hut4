@@ -6053,6 +6053,14 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: undefined
       }
+      delete_closed_job: {
+        Args: { p_job_id: string }
+        Returns: Json
+      }
+      reopen_hiring_request: {
+        Args: { p_request_id: string }
+        Returns: Json
+      }
       reopen_application: {
         Args: { p_application_id: string }
         Returns: Json

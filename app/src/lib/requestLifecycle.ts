@@ -6,9 +6,9 @@ import { supabase } from '@/lib/supabase'
  * answers. "HR or the requester" may steer: the requester, or anyone with
  * jobs.approve or jobs.edit in the company.
  */
-export type LifecycleRequest = { status: string; requested_by: string | null; company_id: string }
+export type LifecycleRequest = { status: string; requested_by: string | null; company_id: string; history?: ReadonlyArray<{ kind: string }> }
 export type Viewer = { personId: string | null; can: (companyId: string, cap: string) => boolean }
-export type LifecycleActions = { hold: boolean; resume: boolean; cancel: boolean }
+export type LifecycleActions = { hold: boolean; resume: boolean; cancel: boolean; reopen: boolean }
 
 const FINAL = new Set(['filled', 'cancelled', 'rejected'])
 export const DEFAULT_REVIEW_DAYS = 14
@@ -22,9 +22,11 @@ export function maySteer(r: LifecycleRequest, viewer: Viewer): boolean {
 }
 
 export function lifecycleActions(r: LifecycleRequest, viewer: Viewer): LifecycleActions {
-  if (!maySteer(r, viewer)) return { hold: false, resume: false, cancel: false }
+  if (!maySteer(r, viewer)) return { hold: false, resume: false, cancel: false, reopen: false }
   // D10 + HR, 26 Nov: On hold is for the job only. A request already on hold can still be resumed.
-  return { hold: false, resume: r.status === 'on_hold', cancel: !FINAL.has(r.status) }
+  // 0142: a cancelled request comes back only if it had been approved.
+  const wasApproved = (r.history ?? []).some((h) => h.kind === 'approved')
+  return { hold: false, resume: r.status === 'on_hold', cancel: !FINAL.has(r.status), reopen: r.status === 'cancelled' && wasApproved }
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -51,7 +53,9 @@ export function reviewDate(today: string, days: number): string {
 
 export type LifecycleResult = { ok: true; data: Record<string, unknown> } | { ok: false; error: string }
 
-async function call(fn: 'hold_hiring_request' | 'resume_hiring_request' | 'cancel_hiring_request', args: Record<string, unknown>): Promise<LifecycleResult> {
+async function call(
+  fn: 'hold_hiring_request' | 'resume_hiring_request' | 'cancel_hiring_request' | 'reopen_hiring_request',
+  args: Record<string, unknown>): Promise<LifecycleResult> {
   const { data, error } = await supabase.rpc(fn as never, args as never)
   if (error) {
     console.error(`${fn} failed:`, error.message)
@@ -63,6 +67,7 @@ async function call(fn: 'hold_hiring_request' | 'resume_hiring_request' | 'cance
 export const holdRequest = (id: string, reason: string, reviewOn: string | null) =>
   call('hold_hiring_request', { p_request_id: id, p_reason: reason, p_review_on: reviewOn })
 export const resumeRequest = (id: string) => call('resume_hiring_request', { p_request_id: id })
+export const reopenRequest = (id: string) => call('reopen_hiring_request', { p_request_id: id })
 export const cancelRequest = (id: string, reason: string) => call('cancel_hiring_request', { p_request_id: id, p_reason: reason })
 
 /** What the page says after a cancel: how many candidates are still in play on the closed jobs. */

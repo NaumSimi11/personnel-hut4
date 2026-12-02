@@ -74,3 +74,19 @@ export function friendlyDeleteError(message: string): string {
   if (/row-level security/i.test(message)) return NOT_ALLOWED
   return message
 }
+
+export type JobPageDelete = DeleteVerdict & { withCandidates: boolean }
+
+/**
+ * The job page's Delete job (0141): an empty job goes as before; a closed
+ * job goes with its candidates' applications (delete_closed_job), unless
+ * someone was hired through it; a job still being worked is closed first.
+ */
+export function jobPageDelete(job: { status: string; applications: number; hired: number }): JobPageDelete {
+  if (job.applications === 0) return { canDelete: true, withCandidates: false, reason: null }
+  if (job.hired > 0) return { canDelete: false, withCandidates: true, reason: 'Someone was hired through this job, so it stays as their record.' }
+  if (job.status !== 'closed') {
+    return { canDelete: false, withCandidates: true, reason: 'Close the job first; a closed job can be deleted with its candidates.' }
+  }
+  return { canDelete: true, withCandidates: true, reason: null }
+}

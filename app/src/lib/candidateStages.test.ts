@@ -7,6 +7,7 @@ import {
   offerLink,
   rowNextAction,
   splitClosed,
+  landingStage,
   stageFromQuery,
   stageViews,
 } from './candidateStages'
@@ -43,11 +44,37 @@ describe('stageFromQuery', () => {
 describe('stageViews', () => {
   it('lists Screening · Interview · Offer · Hired with their counts', () => {
     expect(stageViews({ screening: 3, interview: 1 }, 2)).toEqual([
-      { key: 'screening', label: 'Screening', count: 3 },
-      { key: 'interview', label: 'Interview', count: 1 },
-      { key: 'offer', label: 'Offer', count: 0 },
-      { key: 'hired', label: 'Hired', count: 2 },
+      { key: 'screening', label: 'Screening', count: 3, closed: 0 },
+      { key: 'interview', label: 'Interview', count: 1, closed: 0 },
+      { key: 'offer', label: 'Offer', count: 0, closed: 0 },
+      { key: 'hired', label: 'Hired', count: 2, closed: 0 },
     ])
+  })
+  it('carries the closed count of each open stage', () => {
+    expect(stageViews({}, 0, { offer: 1 }).map((v) => v.closed)).toEqual([0, 0, 1, 0])
+  })
+})
+
+describe('landingStage', () => {
+  it('opens the first stage with someone in play', () => {
+    expect(landingStage(stageViews({ interview: 2, offer: 1 }, 0))).toBe('interview')
+  })
+  it('with no one in play, the first stage with closed candidates', () => {
+    expect(landingStage(stageViews({}, 0, { offer: 1 }))).toBe('offer')
+  })
+  it('in play beats closed, and hires count', () => {
+    expect(landingStage(stageViews({}, 1, { screening: 3 }))).toBe('hired')
+  })
+  it('an empty job stays on Screening', () => {
+    expect(landingStage(stageViews({}, 0))).toBe('screening')
+  })
+})
+
+describe('stageFromQuery with a landing stage', () => {
+  it('uses the landing stage only when the link names none', () => {
+    expect(stageFromQuery(undefined, 'candidates', 'offer')).toBe('offer')
+    expect(stageFromQuery('screening', 'candidates', 'offer')).toBe('screening')
+    expect(stageFromQuery(undefined, 'interviews', 'offer')).toBe('interview')
   })
 })
 

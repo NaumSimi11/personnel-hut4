@@ -76,6 +76,7 @@ const lookups = useHiringLookupsStore()
 // the Overview's bounded lists below.
 const counts = ref({ in_play: 0, hired: 0, total: 0 })
 const stageInPlay = ref<Record<string, number>>({})
+const stageClosed = ref<Record<string, number>>({})
 const queueRows = ref<ApplicationRow[]>([])
 const hiredRows = ref<ApplicationRow[]>([])
 const channels = ref<ChannelLite[]>([])
@@ -233,11 +234,12 @@ async function loadOverviewLists(): Promise<void> {
 /** opening_counts for the header, and who is in play at each open stage (head-only counts). */
 async function loadCounts(): Promise<void> {
   const openStages = STAGES.filter((s) => s !== 'hired')
+  const headCount = (s: StageKey, inPlay: boolean) =>
+    supabase.from('applications').select('id', { count: 'exact', head: true }).eq('job_id', jobId).eq('in_play', inPlay).eq('stage_key', s)
   const [summary, ...perStage] = await Promise.all([
     supabase.rpc('opening_counts', { p_job_ids: [jobId] }),
-    ...openStages.map((s) =>
-      supabase.from('applications').select('id', { count: 'exact', head: true }).eq('job_id', jobId).eq('in_play', true).eq('stage_key', s),
-    ),
+    ...openStages.map((s) => headCount(s, true)),
+    ...openStages.map((s) => headCount(s, false)),
   ])
   if (summary.error) {
     console.error('Opening counts load failed:', summary.error.message)
@@ -246,6 +248,7 @@ async function loadCounts(): Promise<void> {
   const row = ((summary.data ?? []) as { in_play: number; hired: number; total: number }[])[0]
   counts.value = { in_play: row?.in_play ?? 0, hired: row?.hired ?? 0, total: row?.total ?? 0 }
   stageInPlay.value = Object.fromEntries(openStages.map((s, i) => [s, perStage[i].count ?? 0]))
+  stageClosed.value = Object.fromEntries(openStages.map((s, i) => [s, perStage[openStages.length + i].count ?? 0]))
 }
 
 async function loadChannels(): Promise<void> {
@@ -606,6 +609,7 @@ onMounted(async () => {
         :can-approve-offer="canApproveOffer"
         :can-source="canSource"
         :stage-in-play="stageInPlay"
+        :stage-closed="stageClosed"
         :hired-count="hiredCount"
         :total="counts.total"
         @changed="loadApplications"

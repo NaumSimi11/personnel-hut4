@@ -111,7 +111,10 @@ test('declined → red everywhere → Reopen → Withdraw application', async ({
   await expect(page.getByTestId('withdraw-application')).toHaveCount(0)
 
   // …on the job's Candidates tab, with Reopen…
-  await page.goto(`/hiring/jobs/${jobId}?tab=candidates&stage=offer`)
+  // No ?stage=: the tab opens where the candidate is, not on an empty Screening.
+  await page.goto(`/hiring/jobs/${jobId}?tab=candidates`)
+  await expect(page.getByTestId('stage-view-offer')).toHaveClass(/active/)
+  await expect(page.getByTestId('stage-closed-offer')).toHaveText('1 closed')
   await expect(page.getByTestId('closed-group')).toBeVisible()
   await expect(page.getByTestId(`reopen-${applicationId}`)).toBeVisible()
   await expect(page.getByTestId('closed-group').getByTestId('sub-badge')).toHaveText('Offer declined')

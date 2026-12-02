@@ -21,7 +21,7 @@ import { criteriaFor } from '@/lib/interviews'
 import type { JobDetail } from '@/lib/jobWorkspace'
 import type { NextAction } from '@/lib/hiringFlow'
 import { STAGE_LABEL, closedOutcome, firstOpenStatus, noStatusesHint, statusFilterGroups, statusLabels } from '@/lib/stageStatuses'
-import { CANDIDATE_COLUMNS, keepSelected, splitClosed, stageFromQuery, stageViews, type CandidateRow, type StageViewKey } from '@/lib/candidateStages'
+import { CANDIDATE_COLUMNS, keepSelected, landingStage, splitClosed, stageFromQuery, stageViews, type CandidateRow, type StageViewKey } from '@/lib/candidateStages'
 
 /**
  * The job's Candidates tab (plan 2026-11-30, Task 5): one stage at a time
@@ -40,6 +40,7 @@ const props = defineProps<{
   canApproveOffer: boolean
   canSource: boolean
   stageInPlay: Record<string, number>
+  stageClosed: Record<string, number>
   hiredCount: number
   total: number
 }>()
@@ -71,8 +72,8 @@ const rejectDialog = ref<InstanceType<typeof RejectApplicationDialog> | null>(nu
 const scheduleDialog = ref<InstanceType<typeof ScheduleInterviewDialog> | null>(null)
 const statusDialog = ref<InstanceType<typeof StatusDialog> | null>(null)
 
-const stage = computed<StageViewKey>(() => stageFromQuery(route.query.stage, route.query.tab))
-const views = computed(() => stageViews(props.stageInPlay, props.hiredCount))
+const views = computed(() => stageViews(props.stageInPlay, props.hiredCount, props.stageClosed))
+const stage = computed<StageViewKey>(() => stageFromQuery(route.query.stage, route.query.tab, landingStage(views.value)))
 const split = computed(() => splitClosed(rows.value))
 const statusRows = computed(() => lookups.statuses)
 const labels = computed(() => statusLabels(statusRows.value))
@@ -317,7 +318,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
         :aria-current="stage === v.key ? 'page' : undefined"
         :data-testid="`stage-view-${v.key}`"
         replace
-      >{{ v.label }} <span class="count">{{ v.count }}</span></router-link>
+      >{{ v.label }} <span class="count">{{ v.count }}</span><span v-if="v.closed" class="closed-count" :data-testid="`stage-closed-${v.key}`">{{ v.closed }} closed</span></router-link>
     </nav>
 
     <p v-if="listError" class="error-note" role="alert" style="margin: 16px 24px">{{ listError }}</p>
@@ -410,6 +411,8 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
 .stage-view { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); }
 .stage-view.active { color: #fff; background: var(--green); border-color: var(--green); font-weight: 600; }
 .stage-view .count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: #0000000f; }
+.stage-view .closed-count { font-size: 11px; color: #b42318; }
+.stage-view.active .closed-count { color: #ffd9d4; }
 .filter-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 24px; border-top: 1px solid #edf0eb; background: #fafbf9; }
 .filter-row:empty { display: none; }
 .filter { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }

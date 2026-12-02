@@ -27,17 +27,31 @@ const firstOf = (raw: unknown): unknown => (Array.isArray(raw) ? raw[0] : raw)
  * ?tab=interviews link (no stage) opens the Interview view; the other old
  * tabs (applications, board) keep the default.
  */
-export function stageFromQuery(raw: unknown, tab?: unknown): StageViewKey {
+export function stageFromQuery(raw: unknown, tab?: unknown, landing: StageViewKey = 'screening'): StageViewKey {
   const first = firstOf(raw)
   if (typeof first === 'string' && isStageView(first)) return first
-  return firstOf(tab) === 'interviews' ? 'interview' : 'screening'
+  return firstOf(tab) === 'interviews' ? 'interview' : landing
 }
 
-export type StageView = { key: StageViewKey; label: string; count: number }
+export type StageView = { key: StageViewKey; label: string; count: number; closed: number }
 
-/** The four views: who is in play at each open stage, and every hire. */
-export function stageViews(inPlay: Readonly<Record<string, number>>, hired: number): StageView[] {
-  return STAGE_VIEW_KEYS.map((key) => ({ key, label: STAGE_VIEW_LABEL[key], count: key === 'hired' ? hired : (inPlay[key] ?? 0) }))
+/** The four views: who is in play at each open stage, every hire, and who closed at each stage. */
+export function stageViews(
+  inPlay: Readonly<Record<string, number>>,
+  hired: number,
+  closed: Readonly<Record<string, number>> = {},
+): StageView[] {
+  return STAGE_VIEW_KEYS.map((key) => ({
+    key,
+    label: STAGE_VIEW_LABEL[key],
+    count: key === 'hired' ? hired : (inPlay[key] ?? 0),
+    closed: key === 'hired' ? 0 : (closed[key] ?? 0),
+  }))
+}
+
+/** Where the tab opens without ?stage=: the first stage with someone in play, else with someone closed, else Screening. */
+export function landingStage(views: ReadonlyArray<StageView>): StageViewKey {
+  return (views.find((v) => v.count > 0) ?? views.find((v) => v.closed > 0))?.key ?? 'screening'
 }
 
 type PlayRow = { id: string; stage_key: string; in_play: boolean }

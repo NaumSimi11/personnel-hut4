@@ -172,7 +172,7 @@ async function submit(): Promise<void> {
       if (rpcErr) throw new Error(friendly(rpcErr.message))
       dialog.value?.close()
       const again = (data as { reapproval?: boolean } | null)?.reapproval
-      emit('revised', again ? `Back in approval — the change needs the route again. ${deliverySentence(await deliverNotifications())}` : 'Saved. No new approval was needed.')
+      emit('revised', again ? `Back in approval — the change needs the route again. ${deliverySentence(await deliverNotifications(revising.value.id))}` : 'Saved. No new approval was needed.')
       return
     }
     if (revising.value) {
@@ -195,7 +195,7 @@ async function submit(): Promise<void> {
         .maybeSingle()
       if (updErr || !data) throw new Error(friendly(updErr?.message ?? 'row-level security'))
       dialog.value?.close()
-      emit('revised', deliverySentence(await deliverNotifications()))
+      emit('revised', deliverySentence(await deliverNotifications(revising.value.id)))
       return
     }
     const { data: created, error: insertErr } = await supabase.from('hiring_requests').insert({
@@ -214,7 +214,7 @@ async function submit(): Promise<void> {
     }).select('id').maybeSingle()
     if (insertErr) throw new Error(friendly(insertErr.message))
     dialog.value?.close()
-    emit('created', created ? deliverySentence(await deliverNotifications()) : null)
+    emit('created', created ? deliverySentence(await deliverNotifications(created.id)) : null)
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not create the hiring request.'
   } finally {

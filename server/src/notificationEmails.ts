@@ -25,3 +25,23 @@ export function renderNotificationEmail(n: NotificationLike, appBaseUrl: string 
       .join('\n'),
   }
 }
+
+export type GroupableRow = NotificationLike & { id: string; email_to: string | null }
+
+/**
+ * One email per address and message (2 Dec). Several people's HR notices can
+ * share one mailbox (the company's HR address), and the same message used to
+ * arrive there once per person. Rows with the same address (any case), title,
+ * body and link travel as one email; every row it stands for is marked sent.
+ * Rows without an address stay alone: they are skipped one by one.
+ */
+export function emailGroups<T extends GroupableRow>(rows: ReadonlyArray<T>): { first: T; rows: T[] }[] {
+  const groups = new Map<string, { first: T; rows: T[] }>()
+  rows.forEach((r) => {
+    const key = r.email_to ? JSON.stringify([r.email_to.trim().toLowerCase(), r.title, r.body, r.link]) : `alone:${r.id}`
+    const group = groups.get(key)
+    if (group) group.rows.push(r)
+    else groups.set(key, { first: r, rows: [r] })
+  })
+  return [...groups.values()]
+}

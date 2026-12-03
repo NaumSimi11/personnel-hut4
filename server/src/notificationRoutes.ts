@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { env } from './env.js'
 import { identityFromToken, serviceDb } from './supabaseAdmin.js'
-import { renderNotificationEmail } from './notificationEmails.js'
+import { emailGroups, renderNotificationEmail } from './notificationEmails.js'
 import { deliverCandidateEmails, runHiringClocks } from './candidateEmails.js'
 import { runEquipmentCheckClocks } from './equipmentClocks.js'
 
@@ -44,14 +44,17 @@ export async function deliverPending(): Promise<{ sent: number; failed: number; 
   if (error) throw new Error(error.message)
   const list = (rows ?? []) as Row[]
   const result = { sent: 0, failed: 0, skipped: 0, pending: 0 }
-  for (const n of list) {
+  // The same message to the same address goes once (2 Dec): a shared HR mailbox got one copy per person.
+  for (const group of emailGroups(list)) {
+    const n = group.first
+    const ids = group.rows.map((r) => r.id)
     if (!n.email_to) {
-      await db.from('notifications').update({ email_status: 'skipped', email_error: 'no address' }).eq('id', n.id)
+      await db.from('notifications').update({ email_status: 'skipped', email_error: 'no address' }).in('id', ids)
       result.skipped += 1
       continue
     }
     if (!key || !from) {
-      // Not configured: the row waits (it shows in the app meanwhile) — nothing is lost, and
+      // Not configured: the rows wait (they show in the app meanwhile) — nothing is lost, and
       // once the keys exist the next kick sends the backlog.
       result.pending += 1
       continue
@@ -65,7 +68,7 @@ export async function deliverPending(): Promise<{ sent: number; failed: number; 
         signal: AbortSignal.timeout(10_000),
       })
       if (!response.ok) throw new Error(`Resend responded ${response.status}`)
-      await db.from('notifications').update({ email_status: 'sent', email_sent_at: new Date().toISOString(), email_attempts: n.email_attempts + 1, email_error: null }).eq('id', n.id)
+      await db.from('notifications').update({ email_status: 'sent', email_sent_at: new Date().toISOString(), email_attempts: n.email_attempts + 1, email_error: null }).in('id', ids)
       result.sent += 1
     } catch (e) {
       const attempts = n.email_attempts + 1
@@ -74,12 +77,44 @@ export async function deliverPending(): Promise<{ sent: number; failed: number; 
       await db
         .from('notifications')
         .update({ email_status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', email_attempts: attempts, email_error: message_ })
-        .eq('id', n.id)
+        .in('id', ids)
       if (attempts >= MAX_ATTEMPTS) result.failed += 1
       else result.pending += 1
     }
   }
   return result
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const JUST_NOW_MS = 2 * 60_000
+
+export type Notified = { name: string; email_to: string | null; email_status: string }
+
+/**
+ * Who was just told about one item (2 Dec), so the page can name them instead
+ * of counting the whole queue: notifications made in the last two minutes
+ * about the item itself or about one of its approval steps.
+ */
+async function notifiedAbout(subjectId: string): Promise<Notified[]> {
+  const db = serviceDb()
+  const since = new Date(Date.now() - JUST_NOW_MS).toISOString()
+  const { data: tasks } = await db.from('approval_tasks').select('id').eq('subject_id', subjectId)
+  const entityIds = [subjectId, ...((tasks ?? []) as { id: string }[]).map((t) => t.id)]
+  const { data, error } = await db
+    .from('notifications')
+    .select('email_to, email_status, person:people!notifications_person_id_fkey(full_name)')
+    .in('entity_id', entityIds)
+    .gte('created_at', since)
+    .order('created_at', { ascending: true })
+  if (error) {
+    console.error('[notifications] who was told could not be read:', error.message)
+    return []
+  }
+  return ((data ?? []) as unknown as { email_to: string | null; email_status: string; person: { full_name: string } | null }[]).map((r) => ({
+    name: r.person?.full_name ?? 'Someone',
+    email_to: r.email_to,
+    email_status: r.email_status,
+  }))
 }
 
 export function registerNotificationRoutes(app: FastifyInstance): void {
@@ -98,7 +133,9 @@ export function registerNotificationRoutes(app: FastifyInstance): void {
         console.error('[candidate-emails] delivery failed:', e instanceof Error ? e.message : e)
         return null
       })
-      return { ...delivered, candidates, configured: Boolean(env('RESEND_API_KEY') && env('EMAIL_FROM')) }
+      const subject = (req.body as { subject_id?: unknown } | null)?.subject_id
+      const notified = typeof subject === 'string' && UUID.test(subject) ? await notifiedAbout(subject) : undefined
+      return { ...delivered, candidates, notified, configured: Boolean(env('RESEND_API_KEY') && env('EMAIL_FROM')) }
     } catch (e) {
       console.error('[notifications] delivery failed:', e instanceof Error ? e.message : e)
       return reply.status(500).send({ error: 'Delivery failed; the notifications are still queued.' })

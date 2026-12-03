@@ -100,6 +100,8 @@ function pickStatus(key: RequestFilter): void {
   void router.replace({ query: { ...route.query, status: key === 'all' ? undefined : key } })
 }
 const decideDialog = ref<InstanceType<typeof DecideHiringRequestDialog> | null>(null)
+// The request the decide dialog is open for, so its notice can name who was told.
+const decidingId = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const openHistory = ref<Record<string, boolean>>({})
 const loading = ref(true)
@@ -260,21 +262,23 @@ async function approve(row: HiringRequestRow): Promise<void> {
   }
   const done = (data as { subject_status?: string } | null)?.subject_status === 'approved'
   await load()
-  notice.value = `${done ? 'Approved.' : 'Your step is approved; the next approver is told.'} ${deliverySentence(await deliverNotifications())}`
+  notice.value = `${done ? 'Approved.' : 'Your step is approved; the next approver is told.'} ${deliverySentence(await deliverNotifications(row.id))}`
 }
 
 function requestChanges(row: HiringRequestRow): void {
   actionError.value = null
+  decidingId.value = row.id
   decideDialog.value?.open('changes', row)
 }
 
 function reject(row: HiringRequestRow): void {
   actionError.value = null
+  decidingId.value = row.id
   decideDialog.value?.open('reject', row)
 }
 async function onDecided(status: 'changes_requested' | 'rejected'): Promise<void> {
   void load()
-  notice.value = `${status === 'changes_requested' ? 'Sent back with your note; the requester can revise and resubmit it.' : 'Request rejected.'} ${deliverySentence(await deliverNotifications())}`
+  notice.value = `${status === 'changes_requested' ? 'Sent back with your note; the requester can revise and resubmit it.' : 'Request rejected.'} ${deliverySentence(await deliverNotifications(decidingId.value ?? undefined))}`
 }
 // The approval route of each request (0104; spec 1.4): every step of the latest round.
 const trails = ref<Record<string, TrailStep[]>>({})

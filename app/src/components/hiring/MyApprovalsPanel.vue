@@ -90,7 +90,7 @@ async function decide(item: ApprovalItem, decision: 'approved' | 'changes_reques
     return
   }
   const status = (data as { subject_status?: string } | null)?.subject_status ?? ''
-  notice.value = `${decisionNotice(item, decision, status)} ${deliverySentence(await deliverNotifications())}`
+  notice.value = `${decisionNotice(item, decision, status)} ${deliverySentence(await deliverNotifications(item.subject_id))}`
   await load()
 }
 

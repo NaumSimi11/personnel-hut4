@@ -202,7 +202,7 @@ async function saveHandoff(payload: HandoffPayload): Promise<void> {
   handoffNotice.value = terminal ? 'Screening outcome saved. Application closed.' : 'Assignment saved.'
   // The owner hears about it when they are newly assigned or the ask changed — not on every save.
   const ownerChanged = payload.ownerId !== (current.owner_id ?? '') || payload.nextAction !== (current.next_action ?? '') || Boolean(statusKey)
-  if (!terminal && ownerChanged) handoffNotice.value += ' ' + deliverySentence(await deliverNotifications())
+  if (!terminal && ownerChanged) handoffNotice.value += ' ' + deliverySentence(await deliverNotifications(current.id))
   if (eventFailed) handoffNotice.value += ' The timeline note could not be saved; the assignment was saved.'
   if (clearFailed) handoffNotice.value += ' The owner and next action could not be cleared. Clear them under Decision.'
   await load()
@@ -495,7 +495,7 @@ async function saveDecision(): Promise<void> {
   decisionSaved.value = true
   const live = before.in_play
   const ownerChanged = data.owner_id !== before.owner_id || data.next_action !== before.next_action
-  if (live && data.owner_id && ownerChanged) handoffNotice.value = 'Assignment saved. ' + deliverySentence(await deliverNotifications())
+  if (live && data.owner_id && ownerChanged) handoffNotice.value = 'Assignment saved. ' + deliverySentence(await deliverNotifications(before.id))
 }
 
 async function addNote(): Promise<void> {

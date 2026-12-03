@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { notifiedSentence, type Notified } from '@/lib/notifiedSentence'
 
 /**
  * Kick the mail queue (plan 043): the database already created the
@@ -6,16 +7,26 @@ import { supabase } from '@/lib/supabase'
  * emails and says how it went. Called after actions and on Home. Never an
  * error for the user — the in-app rows are there regardless.
  */
-export type DeliveryReport = { sent: number; failed: number; skipped: number; pending: number; configured?: boolean; busy?: boolean }
+export type DeliveryReport = {
+  sent: number
+  failed: number
+  skipped: number
+  pending: number
+  configured?: boolean
+  busy?: boolean
+  /** Who was just told about the item the kick named (2 Dec). */
+  notified?: Notified[]
+}
 
-async function kick(path: string): Promise<DeliveryReport | null> {
+async function kick(path: string, body?: Record<string, unknown>): Promise<DeliveryReport | null> {
   try {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) return null
     const response = await fetch(path, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: body ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } : { Authorization: `Bearer ${token}` },
+      body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(20_000),
     })
     if (!response.ok) return null
@@ -27,8 +38,9 @@ async function kick(path: string): Promise<DeliveryReport | null> {
 }
 
 /** The notification queue, the handover queue (048) and the document generator (049) — one kick works all three. */
-export async function deliverNotifications(): Promise<DeliveryReport | null> {
-  const [notifications] = await Promise.all([kick('/api/notifications/deliver'), kick('/api/handover/deliver'), kick('/api/documents/generate')])
+/** Send the queue; with `subjectId`, the report also names who was told about that item. */
+export async function deliverNotifications(subjectId?: string): Promise<DeliveryReport | null> {
+  const [notifications] = await Promise.all([kick('/api/notifications/deliver', subjectId ? { subject_id: subjectId } : undefined), kick('/api/handover/deliver'), kick('/api/documents/generate')])
   return notifications
 }
 
@@ -46,6 +58,7 @@ export function deliverHandover(): Promise<DeliveryReport | null> {
 export function deliverySentence(report: DeliveryReport | null): string {
   if (!report) return 'Notifications are in the app; email delivery could not be reached.'
   if (report.configured === false) return 'Notified in the app. Email delivery is not configured yet, so nothing was sent.'
+  if (report.notified) return notifiedSentence(report.notified)
   const parts: string[] = []
   if (report.sent) parts.push(`${report.sent} email${report.sent === 1 ? '' : 's'} sent`)
   if (report.skipped) parts.push(`${report.skipped} without an address`)

@@ -3,13 +3,15 @@ import { ref, useId } from 'vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
-import { INTERVIEW_KINDS, interviewInput } from '@/lib/interviews'
+import { INTERVIEW_KINDS, interviewInput, interviewToForm } from '@/lib/interviews'
 
 /**
  * The one form that books an interview (plan 018b; a dialog since plan
  * 2026-11-30, Task 5), so the job's Candidates tab can schedule in place
  * right after "Invite to interview" and the application page uses the same
  * form. Validation is interviewInput's; the database derives the company.
+ * open(interview) reschedules that interview instead (2 Dec): the same form,
+ * filled in, saved over the booking and its panel.
  * `scheduled` carries a warning when the interview saved but its panel did
  * not; `cancel` is the dialog closed without booking.
  */
@@ -35,6 +37,8 @@ const busy = ref(false)
 const error = ref<string | null>(null)
 const emptyForm = () => ({ kind: 'technical', scheduledAt: '', durationMinutes: '60', location: '', panel: [] as string[] })
 const form = ref(emptyForm())
+/** The interview being rescheduled, or null when booking a new one. */
+const editingId = ref<string | null>(null)
 
 /** The panel picker's people; loaded when the dialog opens, not with every card. */
 async function loadPeople(): Promise<void> {
@@ -47,8 +51,9 @@ async function loadPeople(): Promise<void> {
   people.value = data ?? []
 }
 
-function open(): void {
-  form.value = emptyForm()
+function open(existing?: Parameters<typeof interviewToForm>[0] & { id: string }): void {
+  editingId.value = existing?.id ?? null
+  form.value = existing ? interviewToForm(existing) : emptyForm()
   error.value = null
   dialog.value?.showModal()
   void loadPeople()
@@ -68,6 +73,10 @@ async function save(): Promise<void> {
     return
   }
   busy.value = true
+  if (editingId.value) {
+    await saveReschedule(editingId.value, parsed.data)
+    return
+  }
   const { data, error: err } = await supabase
     .from('interviews')
     .insert({
@@ -101,12 +110,53 @@ async function save(): Promise<void> {
   dialog.value?.close()
   emit('scheduled', warning)
 }
+
+/** Rescheduling: the booking moves and the panel becomes the one chosen (people added and taken off). */
+async function saveReschedule(id: string, input: ReturnType<typeof interviewInput.parse>): Promise<void> {
+  const { data, error: err } = await supabase
+    .from('interviews')
+    .update({
+      kind: input.kind,
+      scheduled_at: new Date(input.scheduledAt).toISOString(),
+      duration_minutes: input.durationMinutes,
+      location: input.location || null,
+    })
+    .eq('id', id)
+    .select('id')
+    .maybeSingle()
+  if (err || !data) {
+    busy.value = false
+    console.error('Interview reschedule failed:', err?.message)
+    error.value = friendlyRecruitmentError(err?.message ?? 'row-level security')
+    return
+  }
+  const { data: current, error: readErr } = await supabase.from('interview_panel').select('person_id').eq('interview_id', id)
+  let warning: string | null = null
+  if (readErr) {
+    warning = `Interview moved, but the panel could not be checked: ${friendlyRecruitmentError(readErr.message)}`
+  } else {
+    const had = new Set((current ?? []).map((r) => r.person_id))
+    const want = new Set(input.panel)
+    const gone = [...had].filter((p) => !want.has(p))
+    const added = [...want].filter((p) => !had.has(p))
+    const removed = gone.length ? await supabase.from('interview_panel').delete().eq('interview_id', id).in('person_id', gone) : { error: null }
+    const inserted = added.length ? await supabase.from('interview_panel').insert(added.map((person_id) => ({ interview_id: id, person_id }))) : { error: null }
+    const panelErr = removed.error ?? inserted.error
+    if (panelErr) {
+      console.error('Interview panel update failed:', panelErr.message)
+      warning = `Interview moved, but the panel was not updated: ${friendlyRecruitmentError(panelErr.message)}`
+    }
+  }
+  busy.value = false
+  dialog.value?.close()
+  emit('scheduled', warning)
+}
 </script>
 
 <template>
   <dialog ref="dialog" class="schedule" :aria-labelledby="ids.title" data-testid="schedule-interview-dialog" @cancel="emit('cancel')">
     <form class="body" novalidate @submit.prevent="save">
-      <h2 :id="ids.title">Schedule interview</h2>
+      <h2 :id="ids.title">{{ editingId ? 'Reschedule interview' : 'Schedule interview' }}</h2>
       <div class="grid">
         <div class="field">
           <label :for="ids.kind">Kind</label>

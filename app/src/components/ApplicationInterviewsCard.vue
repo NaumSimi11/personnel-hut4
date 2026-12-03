@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import { useDialogStore } from '@/stores/dialogs'
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
 import {
   INTERVIEW_KINDS,
@@ -9,6 +10,7 @@ import {
   emptyScorecardForm,
   interviewImportLine,
   interviewUnresolvedPanelLine,
+  mayScheduleAnother,
   recommendationLabel,
   scorecardInput,
   type Criterion,
@@ -60,6 +62,7 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>()
 
 const auth = useAuthStore()
+const dialogs = useDialogStore()
 const interviews = ref<Interview[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -134,6 +137,22 @@ async function onScheduled(warning: string | null): Promise<void> {
   await load()
   if (warning) error.value = warning
   emit('changed')
+}
+
+function startRescheduling(i: Interview): void {
+  error.value = null
+  scheduleDialog.value?.open(i)
+}
+
+async function cancelInterview(i: Interview): Promise<void> {
+  const ok = await dialogs.confirmAction({
+    title: `Cancel the ${kindLabel(i.kind).toLowerCase()} interview on ${new Date(i.scheduled_at).toLocaleString()}?`,
+    hint: 'It stays in the list as cancelled. You can schedule a new one afterwards.',
+    confirmLabel: 'Cancel interview',
+    cancelLabel: 'Keep it',
+    danger: true,
+  })
+  if (ok) await setStatus(i, 'cancelled')
 }
 
 async function setStatus(i: Interview, status: 'completed' | 'cancelled'): Promise<void> {
@@ -213,7 +232,7 @@ onMounted(load)
         <h2>Interviews</h2>
         <p>Each interview is scored blind: colleagues' scorecards appear once yours is in.</p>
       </div>
-      <button v-if="canReview" class="button secondary" type="button" @click="startScheduling">
+      <button v-if="canReview && mayScheduleAnother(interviews)" class="button secondary" type="button" data-testid="schedule-interview" @click="startScheduling">
         Schedule interview
       </button>
     </div>
@@ -256,9 +275,20 @@ onMounted(load)
               class="button secondary small-btn"
               type="button"
               :disabled="busy"
-              @click="setStatus(i, 'cancelled')"
+              :data-testid="`reschedule-interview-${i.id}`"
+              @click="startRescheduling(i)"
             >
-              Cancel
+              Reschedule
+            </button>
+            <button
+              v-if="i.status === 'scheduled'"
+              class="button secondary small-btn danger-text"
+              type="button"
+              :disabled="busy"
+              :data-testid="`cancel-interview-${i.id}`"
+              @click="cancelInterview(i)"
+            >
+              Cancel interview
             </button>
             <button
               v-if="!hasScored(i) && i.status !== 'cancelled' && scoringId !== i.id"

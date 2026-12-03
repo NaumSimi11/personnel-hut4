@@ -9,6 +9,8 @@ import {
   interviewUnresolvedPanelLine,
   scorecardInput,
   zohoInterviewMeta,
+  interviewToForm,
+  mayScheduleAnother,
 } from './interviews'
 
 describe('interviewInput', () => {
@@ -153,5 +155,24 @@ describe('interviewUnresolvedPanelLine', () => {
     expect(interviewUnresolvedPanelLine({ provider: 'zoho_recruit', custom: { zoho: { interviewers: [] } } })).toBeNull()
     expect(interviewUnresolvedPanelLine({ provider: 'zoho_recruit', custom: {} })).toBeNull()
     expect(interviewUnresolvedPanelLine({ provider: null, custom: { zoho: { interviewers: ['Ana'] } } })).toBeNull()
+  })
+})
+
+describe('interviewToForm (2 Dec: Reschedule opens the booked interview)', () => {
+  it('fills the form from the interview, in local time, panel by id', () => {
+    const at = new Date(2026, 11, 15, 17, 41)
+    const form = interviewToForm({
+      kind: 'panel', scheduled_at: at.toISOString(), duration_minutes: 45, location: 'Room 2',
+      panel: [{ person: { id: 'p1', full_name: 'Ivana' } }, { person: null }],
+    })
+    expect(form).toEqual({ kind: 'panel', scheduledAt: '2026-12-15T17:41', durationMinutes: '45', location: 'Room 2', panel: ['p1'] })
+  })
+})
+
+describe('mayScheduleAnother', () => {
+  it('not while one is booked; again once none is', () => {
+    expect(mayScheduleAnother([{ status: 'scheduled' }, { status: 'completed' }])).toBe(false)
+    expect(mayScheduleAnother([{ status: 'completed' }, { status: 'cancelled' }])).toBe(true)
+    expect(mayScheduleAnother([])).toBe(true)
   })
 })

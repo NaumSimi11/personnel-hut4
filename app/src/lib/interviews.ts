@@ -182,3 +182,32 @@ export function interviewUnresolvedPanelLine(i: ImportedInterview): string | nul
   const names = zohoInterviewMeta(i.custom)?.interviewers ?? []
   return names.length ? `Also on the panel: ${names.join(', ')}` : null
 }
+
+// ------------------------------------------------------------- rescheduling
+
+export type InterviewForm = { kind: string; scheduledAt: string; durationMinutes: string; location: string; panel: string[] }
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** A booked interview as the schedule form holds it (2 Dec: Reschedule), the time in the viewer's zone. */
+export function interviewToForm(i: {
+  kind: string
+  scheduled_at: string
+  duration_minutes: number
+  location: string | null
+  panel: ReadonlyArray<{ person: { id: string; full_name?: string } | null }>
+}): InterviewForm {
+  const d = new Date(i.scheduled_at)
+  return {
+    kind: i.kind,
+    scheduledAt: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    durationMinutes: String(i.duration_minutes),
+    location: i.location ?? '',
+    panel: i.panel.flatMap((p) => (p.person ? [p.person.id] : [])),
+  }
+}
+
+/** Schedule interview shows only while nothing is booked: a booked one is rescheduled or cancelled instead. */
+export function mayScheduleAnother(interviews: ReadonlyArray<{ status: string }>): boolean {
+  return !interviews.some((i) => i.status === 'scheduled')
+}

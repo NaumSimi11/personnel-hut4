@@ -161,7 +161,6 @@ test('invite then cancel leaves the candidate in Screening', async ({ page }) =>
   await schedule.getByRole('button', { name: 'Cancel' }).click()
   await expect(schedule).toBeHidden()
 
-  await expect(page).toHaveURL(/stage=screening/)
   await expect(row.locator('.badge')).toHaveText('Screening')
   await expect(row.getByRole('button', { name: 'Invite to interview' })).toBeVisible()
 

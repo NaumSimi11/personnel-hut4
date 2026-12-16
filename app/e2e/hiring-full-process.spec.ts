@@ -288,7 +288,7 @@ test.describe.serial('the whole hiring process', () => {
     await expect(offer.locator('.offer-head .badge')).toHaveText('approved')
     await expectOnlyPrimary(offerActions, /^Send offer to /)
     await offer.getByRole('button', { name: /^Send offer to / }).click()
-    await expect(offer.locator('.offer-head .badge')).toHaveText('extended')
+    await expect(offer.locator('.offer-head .badge')).toHaveText('sent')
     await expectOnlyPrimary(offerActions, 'Candidate accepted')
 
     // Email is off locally: the link's token comes from the local database.

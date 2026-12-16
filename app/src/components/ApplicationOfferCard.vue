@@ -18,6 +18,8 @@ import {
   offerStage,
 } from '@/lib/offers'
 import JobStepper from '@/components/JobStepper.vue'
+import CurrencySelect from '@/components/CurrencySelect.vue'
+import { formatMoney } from '@/lib/currency'
 
 /**
  * The offer for one application (plan 018b): explicit terms, then a state
@@ -342,7 +344,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
         </div>
         <div class="field">
           <label for="offer-currency">Currency</label>
-          <input id="offer-currency" v-model="form.currency" maxlength="3" class="code" />
+          <CurrencySelect id="offer-currency" v-model="form.currency" />
         </div>
         <div class="field">
           <label for="offer-basis">Pay basis</label>
@@ -408,7 +410,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
       <div class="offer-head">
         <div class="row-text">
           <strong v-if="terms(live)">
-            {{ terms(live)!.salary.toLocaleString() }} {{ terms(live)!.currency }} · {{ labelFor(payBases, terms(live)!.pay_basis) }}
+            {{ formatMoney(terms(live)!.salary, terms(live)!.currency) }} · {{ labelFor(payBases, terms(live)!.pay_basis) }}
             · starts {{ terms(live)!.start_date }} · {{ labelFor(employmentTypes, terms(live)!.employment_type) }}
           </strong>
           <small>
@@ -476,7 +478,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
       <div v-for="o in history" :key="o.id" class="history-row">
         <span class="badge">{{ offerStatusLabel(o.status) }}</span>
         <small>
-          <template v-if="terms(o)">{{ terms(o)!.salary.toLocaleString() }} {{ terms(o)!.currency }} · starts {{ terms(o)!.start_date }}</template>
+          <template v-if="terms(o)">{{ formatMoney(terms(o)!.salary, terms(o)!.currency) }} · starts {{ terms(o)!.start_date }}</template>
           <template v-if="o.decline_reason"> · {{ o.decline_reason }}</template>
         </small>
       </div>
@@ -492,7 +494,6 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
 .terms-form { padding: 16px 24px 18px; border-top: 1px solid var(--line); background: #fafbf9; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0 16px; }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
-.code { text-transform: uppercase; }
 .field textarea {
   width: 100%;
   border: 1px solid #dce3d7;

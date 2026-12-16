@@ -10315,9 +10315,9 @@ set app.test_uid = '';
 -- B1: a candidate can withdraw at Screening and at Offer, and be rejected at
 -- Offer, without the status moving the application to another stage.
 do $$ begin
-  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_screening') = 'screening/withdrew/Withdrew',
+  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_screening') = 'screening/withdrew/Withdrawn',
     '0112: Screening has a "withdrawn" status';
-  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_offer') = 'offer/withdrew/Withdrew',
+  assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'withdrawn_offer') = 'offer/withdrew/Withdrawn',
     '0112: Offer has a "withdrawn" status';
   assert (select stage_key || '/' || outcome || '/' || label from public.application_sub_statuses where key = 'rejected_at_offer') = 'offer/rejected/rejected_at_offer',
     '0112: Offer has a rejection status';

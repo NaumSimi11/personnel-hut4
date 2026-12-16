@@ -201,7 +201,7 @@ test('interview → blind scorecards → offer approved by someone else → acce
   const offer = page.locator('.offer-card')
   await offer.getByRole('button', { name: 'Draft offer' }).click()
   await offer.locator('#offer-salary').fill('52000')
-  await offer.locator('#offer-currency').fill('EUR')
+  await offer.locator('#offer-currency').selectOption('EUR')
   await offer.locator('#offer-basis').selectOption('annual')
   await offer.locator('#offer-start').fill(START_DATE)
   await offer.locator('#offer-type').selectOption('full_time')

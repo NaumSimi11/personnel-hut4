@@ -135,7 +135,7 @@ test('declined → red everywhere → Reopen → Withdraw application', async ({
   const dialog = page.getByTestId('reject-dialog')
   await dialog.getByTestId('reject-status-withdrawn_offer').check()
   await dialog.locator('button[type="submit"]').click()
-  await expect(page.getByTestId('sub-badge')).toHaveText('Withdrew')
+  await expect(page.getByTestId('sub-badge')).toHaveText('Withdrawn')
   await expect(page.getByTestId('sub-badge')).toHaveClass(/red/)
   await expect(page.getByTestId('reopen-application')).toBeVisible()
 

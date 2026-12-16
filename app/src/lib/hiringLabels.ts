@@ -35,7 +35,7 @@ export type Outcome = 'open' | 'rejected' | 'withdrew' | 'hired'
 const OUTCOME_LABEL: Record<Outcome, string> = {
   open: 'Still in play',
   rejected: 'Rejected',
-  withdrew: 'Withdrew',
+  withdrew: 'Withdrawn',
   hired: 'Hired',
 }
 /** What an admin may give a new status; "Hired" belongs to the hire alone. */

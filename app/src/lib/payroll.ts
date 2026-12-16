@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { csvCell } from '@/lib/reporting'
+import { currencyCode } from '@/lib/currency'
 
 /**
  * Payroll preparation (plan 031): the period form, the action mirror of
@@ -14,7 +15,7 @@ export const periodInput = z
   .object({
     start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the start date.'),
     end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the end date.'),
-    currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Currency must be a three-letter code like EUR or MKD.'),
+    currency: currencyCode,
     note: z.string().trim().max(500, 'Keep the note under 500 characters.'),
   })
   .refine((p) => p.end >= p.start, { message: 'The end must not be before the start.', path: ['end'] })
@@ -141,7 +142,7 @@ const numberFrom = (label: string) =>
 export const bonusInput = z.object({
   person_id: z.string().min(1, 'Choose the person.'),
   amount: numberFrom('Enter the amount.').refine((n) => n > 0, 'The amount must be above zero.'),
-  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Currency must be a three-letter code like EUR or MKD.'),
+  currency: currencyCode,
   reason: z.string().trim().min(1, 'Say what the bonus is for.').max(200, 'Keep the reason under 200 characters.'),
   item_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date.'),
 })

@@ -1,3 +1,5 @@
+import { DEFAULT_CURRENCY } from '@/lib/currency'
+
 /**
  * The salary band on a hiring request (0104): what an offer is checked
  * against. Optional; both ends optional, but a band needs a currency and at
@@ -21,7 +23,7 @@ export function parseSalaryBand(minRaw: string, maxRaw: string, currencyRaw: str
   const currency = currencyRaw.trim().toUpperCase()
   if (min === 'bad' || max === 'bad') return { band: null, error: 'Enter the salary band as plain amounts.' }
   if (min === null && max === null) return { band: null, error: null }
-  if (!/^[A-Z]{3}$/.test(currency)) return { band: null, error: 'Give the band a three-letter currency, e.g. EUR or MKD.' }
+  if (!/^[A-Z]{3}$/.test(currency)) return { band: null, error: 'Choose a currency for the band.' }
   if (min !== null && max !== null && min > max) return { band: null, error: 'The band\'s lower end is above its upper end.' }
   return { band: { min, max, currency }, error: null }
 }
@@ -30,5 +32,5 @@ export function parseSalaryBand(minRaw: string, maxRaw: string, currencyRaw: str
 export function bandFields(budget: unknown): { bandMin: string; bandMax: string; bandCurrency: string } {
   const b = (budget && typeof budget === 'object' ? budget : {}) as Partial<Record<'min' | 'max' | 'currency', unknown>>
   const str = (v: unknown) => (typeof v === 'number' || typeof v === 'string' ? String(v) : '')
-  return { bandMin: str(b.min), bandMax: str(b.max), bandCurrency: typeof b.currency === 'string' ? b.currency : 'EUR' }
+  return { bandMin: str(b.min), bandMax: str(b.max), bandCurrency: typeof b.currency === 'string' ? b.currency : DEFAULT_CURRENCY }
 }

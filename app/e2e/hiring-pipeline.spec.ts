@@ -236,7 +236,7 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   const offer = page.locator('#candidate-offer .offer-card')
   await offer.getByRole('button', { name: 'Draft offer' }).click()
   await offer.locator('#offer-salary').fill('42000')
-  await offer.locator('#offer-currency').fill('EUR')
+  await offer.locator('#offer-currency').selectOption('EUR')
   await offer.locator('#offer-basis').selectOption('annual')
   // Starting today, so the new employee is active in the directory below.
   await offer.locator('#offer-start').fill(inDays(0))

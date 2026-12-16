@@ -174,7 +174,7 @@ describe('OUTCOME_CHOICES', () => {
     expect(OUTCOME_CHOICES).toEqual([
       { value: 'open', label: 'Still in play' },
       { value: 'rejected', label: 'Rejected' },
-      { value: 'withdrew', label: 'Withdrew' },
+      { value: 'withdrew', label: 'Withdrawn' },
     ])
   })
 

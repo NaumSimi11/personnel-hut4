@@ -4,6 +4,8 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialogs'
 import { formatAmount, todayDb } from '@/lib/compensation'
+import { DEFAULT_CURRENCY } from '@/lib/currency'
+import CurrencySelect from '@/components/CurrencySelect.vue'
 import {
   ESTIMATE_NOTE,
   defaultPeriod,
@@ -64,7 +66,7 @@ const openId = ref<string | null>(null)
 const lines = ref<Line[]>([])
 const linesLoading = ref(false)
 const adding = ref(false)
-const form = ref({ start: '', end: '', currency: 'EUR', note: '' })
+const form = ref({ start: '', end: '', currency: DEFAULT_CURRENCY, note: '' })
 
 const personName = (id: string | null) => (id ? (names.value[id] ?? 'someone') : '—')
 const actionsFor = (p: Period): PayrollAction[] => payrollActions(p, auth.personId, can, auth.isAdmin)
@@ -126,7 +128,7 @@ async function toggleLines(p: Period): Promise<void> {
 
 function startPrepare(): void {
   const month = defaultPeriod(todayDb())
-  form.value = { start: month.start, end: month.end, currency: periods.value[0]?.currency ?? 'EUR', note: '' }
+  form.value = { start: month.start, end: month.end, currency: periods.value[0]?.currency ?? DEFAULT_CURRENCY, note: '' }
   error.value = null
   notice.value = null
   adding.value = true
@@ -261,7 +263,7 @@ watch(() => props.companyId, load)
       <form v-if="adding" class="form" novalidate @submit.prevent="submitPrepare">
         <label><span>From</span><input id="pp-start" v-model="form.start" type="date" /></label>
         <label><span>To</span><input id="pp-end" v-model="form.end" type="date" /></label>
-        <label><span>Currency</span><input id="pp-currency" v-model="form.currency" maxlength="3" autocapitalize="characters" /></label>
+        <label><span>Currency</span><CurrencySelect id="pp-currency" v-model="form.currency" /></label>
         <label><span>Note</span><input id="pp-note" v-model="form.note" placeholder="Optional" /></label>
         <div class="form-actions">
           <button type="button" class="button secondary small-btn" :disabled="busy" @click="adding = false">Cancel</button>

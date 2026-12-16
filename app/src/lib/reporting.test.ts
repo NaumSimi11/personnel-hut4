@@ -70,7 +70,7 @@ describe('funnelCsv', () => {
     const csv = funnelCsv(report)
     const lines = csv.split('\n')
     expect(STAGE_ORDER).toEqual(['screening', 'interview', 'offer', 'hired', 'rejected', 'withdrew', 'closed'])
-    expect(lines[0]).toBe('Job,Status,Received,Screening,Interview,Offered,Hired,Rejected,Withdrew,Closed')
+    expect(lines[0]).toBe('Job,Status,Received,Screening,Interview,Offered,Hired,Rejected,Withdrawn,Closed')
     expect(lines[1]).toBe('"Ops, Coordinator",open,8,3,2,0,1,2,1,1')
   })
 })

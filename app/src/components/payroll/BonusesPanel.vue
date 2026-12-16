@@ -4,6 +4,8 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialogs'
 import { formatAmount, todayDb } from '@/lib/compensation'
+import { DEFAULT_CURRENCY } from '@/lib/currency'
+import CurrencySelect from '@/components/CurrencySelect.vue'
 import { EMPLOYED_STATUSES } from '@/lib/leave'
 import { bonusInput, type BonusForm } from '@/lib/payroll'
 import type { Json } from '@/types/database'
@@ -42,7 +44,7 @@ const notice = ref<string | null>(null)
 const items = ref<Item[]>([])
 const people = ref<Person[]>([])
 const adding = ref(false)
-const form = ref<BonusForm>({ person_id: '', amount: '', currency: 'EUR', reason: '', item_date: todayDb() })
+const form = ref<BonusForm>({ person_id: '', amount: '', currency: DEFAULT_CURRENCY, reason: '', item_date: todayDb() })
 
 const pending = computed(() => items.value.filter((i) => i.period_id === null))
 const included = computed(() => items.value.filter((i) => i.period_id !== null))
@@ -79,7 +81,7 @@ async function load(): Promise<void> {
 }
 
 function startAdd(): void {
-  form.value = { person_id: '', amount: '', currency: items.value[0]?.currency ?? 'EUR', reason: '', item_date: todayDb() }
+  form.value = { person_id: '', amount: '', currency: items.value[0]?.currency ?? DEFAULT_CURRENCY, reason: '', item_date: todayDb() }
   error.value = null
   notice.value = null
   adding.value = true
@@ -155,7 +157,7 @@ onMounted(load)
           </select>
         </label>
         <label><span>Amount</span><input id="bonus-amount" v-model="form.amount" inputmode="decimal" placeholder="e.g. 250" /></label>
-        <label><span>Currency</span><input id="bonus-currency" v-model="form.currency" maxlength="3" autocapitalize="characters" /></label>
+        <label><span>Currency</span><CurrencySelect id="bonus-currency" v-model="form.currency" /></label>
         <label class="wide"><span>Reason</span><input id="bonus-reason" v-model="form.reason" maxlength="200" placeholder="e.g. Quarter target met" /></label>
         <label><span>Date</span><input id="bonus-date" v-model="form.item_date" type="date" /></label>
         <div class="form-actions">

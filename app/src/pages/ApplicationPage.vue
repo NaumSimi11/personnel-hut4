@@ -901,7 +901,7 @@ onMounted(() => {
                   </template>
                   <p v-else-if="closure" class="reason" data-testid="closure-line">{{ closure }}</p>
                   <p v-else-if="application.rejected_reason" class="reason">Rejected: {{ application.rejected_reason }}</p>
-                  <p v-else-if="application.withdrawn_reason" class="reason">Withdrew: {{ application.withdrawn_reason }}</p>
+                  <p v-else-if="application.withdrawn_reason" class="reason">Withdrawn: {{ application.withdrawn_reason }}</p>
                 </div>
               </template>
             </div>

@@ -43,8 +43,8 @@ do $$ begin
     'a reason equal to the key becomes the label';
   assert (select rejected_reason from public.applications where id = '90000000-0000-0000-0000-000000000c12') = 'Salary expectations far apart.',
     'free text is left alone';
-  assert (select withdrawn_reason from public.applications where id = '90000000-0000-0000-0000-000000000c13') = 'Withdrew',
-    'the withdrawn reason too';
+  assert (select withdrawn_reason from public.applications where id = '90000000-0000-0000-0000-000000000c13') = 'Withdrawn',
+    'the withdrawn reason too (0146: Withdrawn)';
   assert app.relabel_stored_reasons() = 0, 'running it again changes nothing';
 end $$;
 

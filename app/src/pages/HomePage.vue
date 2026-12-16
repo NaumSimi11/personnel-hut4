@@ -43,12 +43,15 @@ import CelebratePanel from '@/components/home/CelebratePanel.vue'
 import AwayToday from '@/components/home/AwayToday.vue'
 import SetupGapsBanner from '@/components/home/SetupGapsBanner.vue'
 import { LIST_PAGE } from '@/lib/pageAll'
+import { loadArchivedCompanyIds, withoutArchived } from '@/lib/archivedCompanies'
 
 /**
  * Home (blueprint §7.1, plan 044): headline numbers by what the viewer may
  * see, the merged queue of what needs a decision, the recruitment snapshot
  * for people who see jobs, the celebrate block for everyone, then the
- * signed-in person's own open tasks.
+ * signed-in person's own open tasks. Nothing of an archived company shows:
+ * the RPCs skip them (0147) and every query here drops their rows through
+ * withoutArchived, against the ids read once at the start of a load.
  */
 
 type PlanTaskLite = { id: string; critical: boolean; status: string }
@@ -177,61 +180,89 @@ function onboardingGapsToRows(rows: OnboardingGapRow[]): QueueRow[] {
     }))
 }
 
-async function loadMyTasks(): Promise<{
+async function loadMyTasks(archived: readonly string[]): Promise<{
   data: MyTaskRow[] | null
   error: { message: string } | null
 }> {
   if (!auth.personId) return { data: [], error: null }
-  return supabase
-    .from('plan_tasks')
-    .select('id, title, due_date, plan_id')
-    .eq('owner_id', auth.personId)
-    .eq('status', 'open')
-    .order('due_date', { ascending: true })
+  return withoutArchived(
+    supabase
+      .from('plan_tasks')
+      .select('id, title, due_date, plan_id, plan:plans!inner(company_id)')
+      .eq('owner_id', auth.personId)
+      .eq('status', 'open'),
+    archived,
+    { column: 'plan.company_id' },
+  ).order('due_date', { ascending: true })
 }
 
 /** The modules that arrived later (plan 034): what each viewer can read is RLS's call; what they can act on is the converters'. */
-function loadLaterQueues() {
+function loadLaterQueues(archived: readonly string[]) {
   const me = auth.personId ?? ''
   return Promise.all([
-    supabase
-      .from('compensation_records')
-      .select('id, proposed_by, period:employment_periods(person_id, company_id, person:people!employment_periods_person_id_fkey(full_name), company:companies(name))')
-      .eq('status', 'proposed'),
-    supabase
-      .from('document_requests')
-      .select('id, person_id, company_id, category_key, person:people!document_requests_person_id_fkey(full_name), category:document_categories(label)')
-      .eq('status', 'submitted'),
+    withoutArchived(
+      supabase
+        .from('compensation_records')
+        .select('id, proposed_by, period:employment_periods!inner(person_id, company_id, person:people!employment_periods_person_id_fkey(full_name), company:companies(name))')
+        .eq('status', 'proposed'),
+      archived,
+      { column: 'period.company_id' },
+    ),
+    withoutArchived(
+      supabase
+        .from('document_requests')
+        .select('id, person_id, company_id, category_key, person:people!document_requests_person_id_fkey(full_name), category:document_categories(label)')
+        .eq('status', 'submitted'),
+      archived,
+    ),
     me
-      ? supabase
-          .from('document_requests')
-          .select('id, due_date, category:document_categories(label), company:companies(name)')
-          .eq('person_id', me)
-          .in('status', ['pending', 'needs_correction'])
+      ? withoutArchived(
+          supabase
+            .from('document_requests')
+            .select('id, due_date, category:document_categories(label), company:companies(name)')
+            .eq('person_id', me)
+            .in('status', ['pending', 'needs_correction']),
+          archived,
+        )
       : Promise.resolve({ data: [], error: null }),
-    supabase.from('policies').select('id, title, version, company:companies(name)').eq('status', 'published'),
+    // A policy with no company is the holding's, for everyone: it stays.
+    withoutArchived(supabase.from('policies').select('id, title, version, company:companies(name)').eq('status', 'published'), archived, {
+      keepWithoutCompany: true,
+    }),
     me ? supabase.from('policy_acknowledgements').select('policy_id, version').eq('person_id', me) : Promise.resolve({ data: [], error: null }),
-    supabase
-      .from('it_requests')
-      .select('id, title, status, company_id, assignee_id, person:people!it_requests_person_id_fkey(full_name), company:companies(name)')
-      .in('status', ['open', 'in_progress', 'blocked']),
-    supabase
-      .from('payroll_periods')
-      .select('id, company_id, period_start, period_end, currency, prepared_by, company:companies(name)')
-      .eq('status', 'in_review'),
-    supabase
-      .from('leave_requests')
-      .select(
-        'id, person_id, company_id, leave_type_key, start_date, end_date, working_days, status, cancellation_requested_at, cancellation_declined_at, person:people!leave_requests_person_id_fkey(full_name), company:companies(name)',
-      )
-      .in('status', ['pending', 'approved'])
-      .gte('end_date', todayDb()),
+    withoutArchived(
+      supabase
+        .from('it_requests')
+        .select('id, title, status, company_id, assignee_id, person:people!it_requests_person_id_fkey(full_name), company:companies(name)')
+        .in('status', ['open', 'in_progress', 'blocked']),
+      archived,
+    ),
+    withoutArchived(
+      supabase
+        .from('payroll_periods')
+        .select('id, company_id, period_start, period_end, currency, prepared_by, company:companies(name)')
+        .eq('status', 'in_review'),
+      archived,
+    ),
+    withoutArchived(
+      supabase
+        .from('leave_requests')
+        .select(
+          'id, person_id, company_id, leave_type_key, start_date, end_date, working_days, status, cancellation_requested_at, cancellation_declined_at, person:people!leave_requests_person_id_fkey(full_name), company:companies(name)',
+        )
+        .in('status', ['pending', 'approved'])
+        .gte('end_date', todayDb()),
+      archived,
+    ),
     me
-      ? supabase
-          .from('hiring_requests')
-          .select('id, company_id, title, status, target_start_date, requester:people!hiring_requests_requested_by_fkey(full_name), company:companies(name), jobs:jobs!jobs_hiring_request_id_fkey(id, status)')
-          .eq('hiring_manager_id', me)
-          .in('status', ['submitted', 'changes_requested', 'approved'])
+      ? withoutArchived(
+          supabase
+            .from('hiring_requests')
+            .select('id, company_id, title, status, target_start_date, requester:people!hiring_requests_requested_by_fkey(full_name), company:companies(name), jobs:jobs!jobs_hiring_request_id_fkey(id, status)')
+            .eq('hiring_manager_id', me)
+            .in('status', ['submitted', 'changes_requested', 'approved']),
+          archived,
+        )
       : Promise.resolve({ data: [], error: null }),
   ])
 }
@@ -248,20 +279,23 @@ async function loadHiringSummary(): Promise<{ data: HiringSummary; error: { mess
 }
 
 /** Scheduled interviews in the next seven days, for a viewer who sees candidates anywhere; RLS keeps each to its company. */
-function loadUpcomingInterviews(): PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
+function loadUpcomingInterviews(archived: readonly string[]): PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> {
   if (!auth.canAnywhere('candidates.view')) return Promise.resolve({ data: [], error: null })
   const now = new Date()
   const weekOut = new Date(now.getTime() + 7 * 86_400_000)
-  return supabase
-    .from('interviews')
-    .select(
-      `id, kind, scheduled_at,
-       application:applications(id, candidate:candidates(full_name), job:jobs(title, company:companies(name))),
-       panel:interview_panel(person:people!interview_panel_person_id_fkey(full_name))`,
-    )
-    .eq('status', 'scheduled')
-    .gte('scheduled_at', now.toISOString())
-    .lt('scheduled_at', weekOut.toISOString())
+  return withoutArchived(
+    supabase
+      .from('interviews')
+      .select(
+        `id, kind, scheduled_at,
+         application:applications(id, candidate:candidates(full_name), job:jobs(title, company:companies(name))),
+         panel:interview_panel(person:people!interview_panel_person_id_fkey(full_name))`,
+      )
+      .eq('status', 'scheduled')
+      .gte('scheduled_at', now.toISOString())
+      .lt('scheduled_at', weekOut.toISOString()),
+    archived,
+  )
     .order('scheduled_at')
     .limit(50)
 }
@@ -276,6 +310,10 @@ async function loadSnapshot(): Promise<{ error: { message: string } | null }> {
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
+
+  // Read first, so every query below can leave the archived companies out.
+  const archivedRes = await loadArchivedCompanyIds()
+  const archived = archivedRes.ids
 
   const [
     summaryRes,
@@ -296,46 +334,71 @@ async function load(): Promise<void> {
     // responding" line all come from this one summary, not from the rows.
     loadHiringSummary(),
     // On hold too, so the hiring board can date those rows; openPositions keeps to ready and open.
-    supabase.from('jobs').select('id, title, status, opened_at, company:companies(name), request:hiring_requests!jobs_hiring_request_id_fkey(headcount)').in('status', ['ready', 'open', 'on_hold']),
-    supabase
-      .from('hiring_requests')
-      .select('*', { count: 'exact', head: true })
-      .eq('status', 'submitted'),
-    supabase.from('plan_tasks').select('*', { count: 'exact', head: true }).eq('status', 'open'),
-    supabase
-      .from('hiring_requests')
-      .select(
-        `id, title,
-         company:companies(name),
-         requester:people!hiring_requests_requested_by_fkey(full_name)`,
-      )
-      .eq('status', 'submitted'),
-    supabase
-      .from('applications')
-      .select(
-        `id,
-         candidate:candidates(full_name),
-         job:jobs(id, title, company:companies(name))`,
-      )
-      .eq('stage_key', 'offer')
-      .eq('in_play', true)
-      .limit(LIST_PAGE),
-    supabase
-      .from('plans')
-      .select(
-        `id, start_date,
-         person:people!plans_person_id_fkey(full_name),
-         company:companies(name),
-         plan_tasks(id, critical, status)`,
-      )
-      .eq('kind', 'onboarding')
-      .eq('status', 'in_progress'),
-    loadMyTasks(),
-    loadLaterQueues(),
+    withoutArchived(
+      supabase
+        .from('jobs')
+        .select('id, title, status, opened_at, company:companies(name), request:hiring_requests!jobs_hiring_request_id_fkey(headcount)')
+        .in('status', ['ready', 'open', 'on_hold']),
+      archived,
+    ),
+    withoutArchived(supabase.from('hiring_requests').select('*', { count: 'exact', head: true }).eq('status', 'submitted'), archived),
+    withoutArchived(
+      supabase.from('plan_tasks').select('id, plan:plans!inner(company_id)', { count: 'exact', head: true }).eq('status', 'open'),
+      archived,
+      { column: 'plan.company_id' },
+    ),
+    withoutArchived(
+      supabase
+        .from('hiring_requests')
+        .select(
+          `id, title,
+           company:companies(name),
+           requester:people!hiring_requests_requested_by_fkey(full_name)`,
+        )
+        .eq('status', 'submitted'),
+      archived,
+    ),
+    withoutArchived(
+      supabase
+        .from('applications')
+        .select(
+          `id,
+           candidate:candidates(full_name),
+           job:jobs(id, title, company:companies(name))`,
+        )
+        .eq('stage_key', 'offer')
+        .eq('in_play', true),
+      archived,
+    ).limit(LIST_PAGE),
+    withoutArchived(
+      supabase
+        .from('plans')
+        .select(
+          `id, start_date,
+           person:people!plans_person_id_fkey(full_name),
+           company:companies(name),
+           plan_tasks(id, critical, status)`,
+        )
+        .eq('kind', 'onboarding')
+        .eq('status', 'in_progress'),
+      archived,
+    ),
+    loadMyTasks(archived),
+    loadLaterQueues(archived),
     loadSnapshot(),
-    auth.personId ? supabase.from('applications').select('id, company_id, stage_key, next_action, next_action_due, candidate:candidates(full_name), job:jobs(title)')
-      .eq('owner_id', auth.personId).eq('in_play', true).order('next_action_due', { ascending: true }).limit(LIST_PAGE) : Promise.resolve({ data: [], error: null }),
-    loadUpcomingInterviews(),
+    auth.personId
+      ? withoutArchived(
+          supabase
+            .from('applications')
+            .select('id, company_id, stage_key, next_action, next_action_due, candidate:candidates(full_name), job:jobs(title)')
+            .eq('owner_id', auth.personId)
+            .eq('in_play', true),
+          archived,
+        )
+          .order('next_action_due', { ascending: true })
+          .limit(LIST_PAGE)
+      : Promise.resolve({ data: [], error: null }),
+    loadUpcomingInterviews(archived),
   ])
   const [compRes, docReviewRes, myReqRes, policyRes, ackRes, itRes, payrollRes, leaveRes, managerRes] = laterRes
 
@@ -346,6 +409,7 @@ async function load(): Promise<void> {
     console.error(`Overview: ${label} failed:`, err.message)
   }
 
+  logIfError('archived companies', archivedRes.error)
   logIfError('hiring summary', summaryRes.error)
   logIfError('open jobs', jobsRes.error)
   logIfError('team snapshot', snapshotRes.error)

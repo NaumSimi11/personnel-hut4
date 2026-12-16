@@ -28,14 +28,18 @@ describe('gapLines', () => {
     })
   })
 
-  it('follows with the General Administrator, then the softer inbox line', () => {
+  it('follows with the General Administrator', () => {
     const lines = gapLines(gaps([co('Snowball', ['general_admin'], ['it', 'hr']), co('Hut4', [], ['hr'])]))
-    expect(lines.map((l) => l.key)).toEqual(['general_admin', 'inboxes'])
+    expect(lines.map((l) => l.key)).toEqual(['general_admin'])
     expect(lines[0].consequence).toBe('Nobody is told of new hires or blocked IT requests.')
-    expect(lines[1].strong).toBe(false)
-    expect(lines[1].companies).toEqual([
-      { id: 'snowball', name: 'Snowball', detail: 'IT and HR' },
-      { id: 'hut4', name: 'Hut4', detail: 'HR' },
-    ])
+    expect(lines[0].companies).toEqual([{ id: 'snowball', name: 'Snowball', detail: null }])
+  })
+
+  it('keeps only the lines where work reaches nobody: a missing inbox is no line of its own', () => {
+    const lines = gapLines(gaps([co('Hut4', [], ['it', 'hr']), co('Synami', [], ['hr'])]))
+    expect(lines).toEqual([])
+    const both = gapLines(gaps([co('Snowball', ['it_owner', 'general_admin'], ['it', 'hr'])]))
+    expect(both.map((l) => l.key)).toEqual(['it_owner', 'general_admin'])
+    expect(both.every((l) => l.strong)).toBe(true)
   })
 })

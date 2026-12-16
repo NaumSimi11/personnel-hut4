@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import CompanyTile from '@/components/CompanyTile.vue'
 import { brandOf } from '@/lib/companyForm'
+import { archivedOnLabel, companiesTabFrom, splitCompanies, type CompaniesTab } from '@/lib/companiesTabs'
 
 /**
  * The holding list (plan 014): the parent company as a header band plus a
@@ -11,6 +13,9 @@ import { brandOf } from '@/lib/companyForm'
  * who its HR contact is, how many people and open roles. Everything comes
  * from three queries counted client-side; never one query per company.
  * Platform admins add companies from here; the database (RLS) enforces it.
+ * Two tabs, on the URL: Active (all of the above) and Archived — the closed
+ * companies, each opening its read-only profile. Both come from the one
+ * companies read (a handful of rows), so the counts are always right.
  */
 
 type PersonRef = { full_name: string } | null
@@ -26,6 +31,7 @@ type CompanyRow = {
   country_code: string | null
   director: PersonRef
   hr_contact: PersonRef
+  archived_at: string | null
 }
 type Member = { company_id: string; person: { full_name: string } | null }
 
@@ -33,7 +39,20 @@ const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'
 const FACES = 4
 
 const auth = useAuthStore()
-const companies = ref<CompanyRow[]>([])
+const route = useRoute()
+const router = useRouter()
+const allCompanies = ref<CompanyRow[]>([])
+const split = computed(() => splitCompanies(allCompanies.value))
+const companies = computed(() => split.value.active)
+const archivedCompanies = computed(() => split.value.archived)
+const activeTab = computed<CompaniesTab>(() => companiesTabFrom(route.query.tab))
+const TABS = computed<{ id: CompaniesTab; label: string }[]>(() => [
+  { id: 'active', label: `Active (${companies.value.length})` },
+  { id: 'archived', label: `Archived (${archivedCompanies.value.length})` },
+])
+function selectTab(id: CompaniesTab): void {
+  void router.replace({ query: { ...route.query, tab: id === 'active' ? undefined : id } })
+}
 const members = ref<Record<string, string[]>>({})
 const openRoles = ref<Record<string, number>>({})
 const loading = ref(true)
@@ -79,9 +98,8 @@ async function load(): Promise<void> {
       .select(
         `id, parent_company_id, kind, name, short_code, brand, city, country, country_code,
          director:people!companies_director_person_id_fkey(full_name),
-         hr_contact:people!companies_hr_contact_person_id_fkey(full_name)`,
+         hr_contact:people!companies_hr_contact_person_id_fkey(full_name), archived_at`,
       )
-      .is('archived_at', null)
       .order('kind', { ascending: false })
       .order('name'),
     // Departing people (end date set, not yet former) still count as employed.
@@ -98,7 +116,7 @@ async function load(): Promise<void> {
     loading.value = false
     return
   }
-  companies.value = (companiesRes.data ?? []) as unknown as CompanyRow[]
+  allCompanies.value = (companiesRes.data ?? []) as unknown as CompanyRow[]
 
   if (employmentRes.error) {
     console.error('Company headcounts load failed:', employmentRes.error.message)
@@ -138,7 +156,47 @@ onMounted(load)
       </router-link>
     </div>
 
+    <div class="tabs" role="tablist" aria-label="Companies">
+      <button
+        v-for="tab in TABS"
+        :key="tab.id"
+        class="tab"
+        :class="{ active: activeTab === tab.id }"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        :data-testid="`companies-tab-${tab.id}`"
+        @click="selectTab(tab.id)"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
     <p v-if="error" class="error-note" role="alert">{{ error }}</p>
+    <div v-else-if="activeTab === 'archived'">
+      <div v-if="loading" class="empty">Loading companies…</div>
+      <div v-else-if="!archivedCompanies.length" class="empty" data-testid="companies-archived-empty">
+        No archived companies. A company you archive moves here, with its history kept.
+      </div>
+      <div v-else class="company-grid">
+        <router-link
+          v-for="c in archivedCompanies"
+          :key="c.id"
+          class="card company-card archived"
+          :style="{ '--accent': accentOf(c) }"
+          :to="{ name: 'company', params: { companyId: c.id } }"
+          :data-testid="`archived-company-${c.id}`"
+        >
+          <div class="card-top">
+            <CompanyTile :short-code="c.short_code" :brand="brandOf(c)" size="small" />
+            <span class="badge archived-badge">Archived</span>
+          </div>
+          <h2>{{ c.name }}</h2>
+          <p class="tagline">{{ archivedOnLabel(c.archived_at ?? '') }}<template v-if="place(c)"> · {{ place(c) }}</template></p>
+          <span class="open">Open company profile →</span>
+        </router-link>
+      </div>
+    </div>
     <div v-else>
       <div v-if="loading" class="empty">Loading companies…</div>
       <div v-else-if="!companies.length" class="empty">No companies found.</div>
@@ -207,6 +265,27 @@ onMounted(load)
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
 .page-head .button { text-decoration: none; }
 .page-sub { margin: 0; font-size: 13px; color: var(--muted); }
+
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-bottom: 22px; overflow: auto; }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 1px 13px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  min-height: 36px;
+}
+.tab.active { color: var(--green); font-weight: 600; border-bottom-color: var(--green); }
+.company-card.archived { border-top-color: var(--line); }
+.company-card.archived h2 { color: var(--muted); }
+.badge.archived-badge { background: #eceeea; color: var(--muted); }
+.badge.archived-badge::before { display: none; }
 
 .holding-banner {
   display: flex;

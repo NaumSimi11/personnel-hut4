@@ -4,10 +4,30 @@ import { z } from 'zod'
  * Departures (plan 016). The database owns the workflow — schedule_departure
  * and complete_departure in migration 0010 — and re-validates every rule
  * below; this file gives the form the same answers before a round trip and
- * names the three states an employment period can be in.
+ * names the states an employment period can be in.
  */
 
-export type DepartureState = 'employed' | 'departing' | 'former'
+/**
+ * did_not_start (0108, 0145) is a closed record like former: its end date is
+ * the planned start, not a departure.
+ */
+export type DepartureState = 'employed' | 'departing' | 'former' | 'did_not_start'
+
+/** The labels employment_statuses holds (0007, 0108), for screens that do not load it. */
+const EMPLOYMENT_STATUS_LABELS: Readonly<Record<string, string>> = {
+  draft: 'Draft',
+  pre_start: 'Pre-start',
+  active: 'Active',
+  former: 'Former',
+  did_not_start: 'Did not start',
+}
+
+export function employmentStatusLabel(status: string): string {
+  const known = EMPLOYMENT_STATUS_LABELS[status]
+  if (known) return known
+  const words = status.replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 
 export const REASON_MAX = 500
 
@@ -30,8 +50,15 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 /** A period with an end date is departing until the explicit act of becoming former. */
 export function departureState(period: { status: string; end_date: string | null }): DepartureState {
   if (period.status === 'former') return 'former'
+  if (period.status === 'did_not_start') return 'did_not_start'
   if (period.end_date) return 'departing'
   return 'employed'
+}
+
+/** Former and did-not-start periods are on record only: never current, only corrected. */
+export function isClosedPeriod(period: { status: string; end_date: string | null }): boolean {
+  const state = departureState(period)
+  return state === 'former' || state === 'did_not_start'
 }
 
 /** Schema for the schedule-departure form, bound to the period's start date. */

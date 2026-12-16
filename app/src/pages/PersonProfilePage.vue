@@ -19,7 +19,8 @@ import IssueContractCard from '@/components/IssueContractCard.vue'
 import DocumentRequestsCard from '@/components/DocumentRequestsCard.vue'
 import PersonEquipmentCard from '@/components/PersonEquipmentCard.vue'
 import { describeChanges, type Lookups } from '@/lib/employmentChanges'
-import { canMarkDidNotStart, departureState, friendlyDepartureError } from '@/lib/departure'
+import { departureState, employmentStatusLabel, friendlyDepartureError, isClosedPeriod } from '@/lib/departure'
+import { employmentActions } from '@/lib/employmentActions'
 import { tenureLabel } from '@/lib/tenure'
 import { todayDb } from '@/lib/compensation'
 import { deliverNotifications } from '@/lib/notificationsApi'
@@ -103,7 +104,7 @@ const busy = ref(false)
 // Adding a period needs employment.edit in the chosen company (RLS); a
 // person whose employment has all ended is rehired — same record, new period.
 const editableCompanies = computed(() => companies.value.filter((c) => auth.can(c.id, 'employment.edit')))
-const isRehire = computed(() => employments.value.length > 0 && employments.value.every((e) => departureState(e) === 'former'))
+const isRehire = computed(() => employments.value.length > 0 && employments.value.every((e) => isClosedPeriod(e)))
 // Periods never overlap, former ones included: a rehire starts after the last end date.
 const lastEndDate = computed(() => employments.value.map((e) => e.end_date).filter((d): d is string => !!d).sort().at(-1) ?? null)
 function nextAvailableStart(): string {
@@ -174,8 +175,9 @@ async function cancelChange(changeId: string): Promise<void> {
   await load()
 }
 
-// A scheduled departure keeps the person current until they are marked former.
-const current = computed(() => employments.value.find((e) => departureState(e) !== 'former') ?? null)
+// A scheduled departure keeps the person current until they are marked former;
+// a hire who did not start is never current.
+const current = computed(() => employments.value.find((e) => !isClosedPeriod(e)) ?? null)
 
 // The facts strip under the name: what you would ask about this person first.
 const leaveLeft = ref<number | null>(null)
@@ -205,8 +207,11 @@ function tenure(emp: Employment): string {
   return tenureLabel(emp.start_date, emp.end_date, todayDb())
 }
 
-function canStartDeparture(emp: Employment): boolean {
-  return auth.can(emp.company_id, 'departure.start')
+function actionsFor(emp: Employment) {
+  return employmentActions(emp, todayDb(), {
+    editEmployment: canEditEmployment(emp),
+    startDeparture: auth.can(emp.company_id, 'departure.start'),
+  })
 }
 
 function offboardingPlanId(emp: Employment): string | null {
@@ -553,6 +558,9 @@ onMounted(async () => {
               <small v-if="departureState(emp) === 'departing' && emp.transferred_to_period_id" class="departing">
                 Transferring · last day here {{ emp.last_working_date ?? emp.end_date }}
               </small>
+              <small v-else-if="departureState(emp) === 'did_not_start'" class="facts" data-testid="did-not-start-line">
+                Did not start — planned start {{ emp.start_date }}
+              </small>
               <small v-else-if="departureState(emp) === 'departing'" class="departing">
                 Departing · last day {{ emp.last_working_date ?? emp.end_date }}
                 <template v-if="offboardingPlanId(emp)">
@@ -565,10 +573,10 @@ onMounted(async () => {
             </div>
             <div class="row-actions">
             <span class="badge" :class="emp.status === 'active' ? 'green' : emp.status === 'former' ? '' : 'blue'">
-              {{ emp.status.replace('_', ' ') }}
+              {{ employmentStatusLabel(emp.status) }}
             </span>
             <button
-              v-if="canEditEmployment(emp)"
+              v-if="actionsFor(emp).correct"
               class="button secondary small-btn"
               type="button"
               :disabled="busy"
@@ -577,7 +585,7 @@ onMounted(async () => {
               Correct
             </button>
             <button
-              v-if="canEditEmployment(emp) && departureState(emp) !== 'former'"
+              v-if="actionsFor(emp).scheduleChange"
               class="button secondary small-btn"
               type="button"
               :disabled="busy"
@@ -586,7 +594,7 @@ onMounted(async () => {
               Schedule change
             </button>
             <button
-              v-if="canEditEmployment(emp) && departureState(emp) !== 'former' && !emp.transferred_to_period_id"
+              v-if="actionsFor(emp).transfer"
               class="button secondary small-btn"
               type="button"
               :disabled="busy"
@@ -595,7 +603,7 @@ onMounted(async () => {
               Transfer
             </button>
             <button
-              v-if="emp.status === 'pre_start' && emp.start_date <= todayDb() && auth.can(emp.company_id, 'employment.edit')"
+              v-if="actionsFor(emp).confirmFirstDay"
               class="button small-btn"
               type="button"
               :disabled="busy"
@@ -605,7 +613,7 @@ onMounted(async () => {
               Confirm first day
             </button>
             <button
-              v-if="canMarkDidNotStart(emp, todayDb()) && auth.can(emp.company_id, 'employment.edit')"
+              v-if="actionsFor(emp).didNotStart"
               class="button secondary small-btn danger-text"
               type="button"
               :disabled="busy"
@@ -614,36 +622,34 @@ onMounted(async () => {
             >
               Did not start
             </button>
-            <template v-if="canStartDeparture(emp)">
-              <button
-                v-if="departureState(emp) === 'employed'"
-                class="button secondary small-btn"
-                type="button"
-                :disabled="busy"
-                @click="departureDialog?.open(emp, person.full_name)"
-              >
-                Schedule departure
-              </button>
-              <template v-else-if="departureState(emp) === 'departing' && !emp.transferred_to_period_id">
-                <button
-                  class="button secondary small-btn"
-                  type="button"
-                  :disabled="busy"
-                  data-testid="cancel-departure"
-                  @click="cancelDeparture(emp)"
-                >
-                  Cancel departure
-                </button>
-                <button
-                  class="button secondary small-btn"
-                  type="button"
-                  :disabled="busy"
-                  @click="markAsFormer(emp)"
-                >
-                  Mark as former
-                </button>
-              </template>
-            </template>
+            <button
+              v-if="actionsFor(emp).scheduleDeparture"
+              class="button secondary small-btn"
+              type="button"
+              :disabled="busy"
+              @click="departureDialog?.open(emp, person.full_name)"
+            >
+              Schedule departure
+            </button>
+            <button
+              v-if="actionsFor(emp).cancelDeparture"
+              class="button secondary small-btn"
+              type="button"
+              :disabled="busy"
+              data-testid="cancel-departure"
+              @click="cancelDeparture(emp)"
+            >
+              Cancel departure
+            </button>
+            <button
+              v-if="actionsFor(emp).markAsFormer"
+              class="button secondary small-btn"
+              type="button"
+              :disabled="busy"
+              @click="markAsFormer(emp)"
+            >
+              Mark as former
+            </button>
             </div>
           </div>
         </div>

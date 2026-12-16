@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { canMarkDidNotStart, departureInput, departureState, friendlyDepartureError } from './departure'
+import {
+  canMarkDidNotStart,
+  departureInput,
+  departureState,
+  employmentStatusLabel,
+  friendlyDepartureError,
+  isClosedPeriod,
+} from './departure'
 
 describe('departureState', () => {
   it('is "former" once the period status says so', () => {
@@ -13,6 +20,38 @@ describe('departureState', () => {
 
   it('is "employed" with no end date', () => {
     expect(departureState({ status: 'active', end_date: null })).toBe('employed')
+  })
+
+  it('is "did_not_start" for a hire who never started, even though the end date is set', () => {
+    expect(departureState({ status: 'did_not_start', end_date: '2026-12-01' })).toBe('did_not_start')
+    expect(departureState({ status: 'did_not_start', end_date: null })).toBe('did_not_start')
+  })
+})
+
+describe('isClosedPeriod', () => {
+  it('treats former and did-not-start periods as closed records', () => {
+    expect(isClosedPeriod({ status: 'former', end_date: '2026-01-31' })).toBe(true)
+    expect(isClosedPeriod({ status: 'did_not_start', end_date: '2026-12-01' })).toBe(true)
+  })
+
+  it('keeps employed and departing periods open', () => {
+    expect(isClosedPeriod({ status: 'active', end_date: null })).toBe(false)
+    expect(isClosedPeriod({ status: 'active', end_date: '2026-12-31' })).toBe(false)
+    expect(isClosedPeriod({ status: 'pre_start', end_date: null })).toBe(false)
+  })
+})
+
+describe('employmentStatusLabel', () => {
+  it('uses the plain labels from employment_statuses', () => {
+    expect(employmentStatusLabel('did_not_start')).toBe('Did not start')
+    expect(employmentStatusLabel('pre_start')).toBe('Pre-start')
+    expect(employmentStatusLabel('active')).toBe('Active')
+    expect(employmentStatusLabel('former')).toBe('Former')
+    expect(employmentStatusLabel('draft')).toBe('Draft')
+  })
+
+  it('falls back to a readable form of an unknown key, every underscore replaced', () => {
+    expect(employmentStatusLabel('on_long_leave')).toBe('On long leave')
   })
 })
 

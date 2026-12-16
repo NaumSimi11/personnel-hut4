@@ -15,10 +15,13 @@ const saved = ref({ hr: '', it: '' })
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busy = ref(false)
+// The "Not set" notes speak of what is stored, so they wait for the read.
+const loaded = ref(false)
 
 const unchanged = computed(() => hrEmail.value.trim().toLowerCase() === saved.value.hr && itEmail.value.trim().toLowerCase() === saved.value.it)
 
 async function load(): Promise<void> {
+  loaded.value = false
   const { data, error: err } = await supabase.from('companies').select('hr_notification_email, it_notification_email').eq('id', props.companyId).maybeSingle()
   if (err) {
     error.value = 'Could not load the notification settings.'
@@ -28,6 +31,7 @@ async function load(): Promise<void> {
   hrEmail.value = data?.hr_notification_email ?? ''
   itEmail.value = data?.it_notification_email ?? ''
   saved.value = { hr: hrEmail.value, it: itEmail.value }
+  loaded.value = true
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -78,10 +82,12 @@ onMounted(load)
       <div class="field">
         <label for="hr-notification-email">HR inbox for this company (optional)</label>
         <input id="hr-notification-email" v-model="hrEmail" type="email" placeholder="hr@company.com — empty: each approver’s own address" maxlength="320" />
+        <p v-if="loaded && !saved.hr" class="unset" data-testid="hr-inbox-unset">Not set — replies to candidate emails have no HR address to go to.</p>
       </div>
       <div class="field">
         <label for="it-notification-email">IT inbox for this company (optional)</label>
         <input id="it-notification-email" v-model="itEmail" type="email" placeholder="it@company.com — empty: the IT person’s own address" maxlength="320" />
+        <p v-if="loaded && !saved.it" class="unset" data-testid="it-inbox-unset">Not set — IT emails go to the IT person's own address.</p>
       </div>
       <p v-if="error" class="error-note" role="alert">{{ error }}</p>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -91,5 +97,6 @@ onMounted(load)
 </template>
 
 <style scoped>
+.unset { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); }
 .notice { padding: 10px 14px; border-radius: 9px; background: #edf5ed; color: #3e744e; font-size: 12px; margin: 0 0 12px; }
 </style>

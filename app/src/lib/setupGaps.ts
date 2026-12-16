@@ -1,8 +1,10 @@
 /**
  * What is missing for the app to work (plan 073, migration 0093). setup_gaps
  * returns, for the companies the viewer looks after, the workflow owners and
- * inboxes still unset; this turns that into the Overview banner's lines —
- * the roles that leave work with nobody first, the inboxes after.
+ * inboxes still unset; this turns that into the Overview banner's lines.
+ * Only the roles that leave work with nobody make a line: a missing inbox is
+ * informational (mail falls back to the owner's own address), so it is shown
+ * under the inbox itself in the company's Settings, not on Overview.
  */
 
 export type SetupGaps = {
@@ -11,8 +13,8 @@ export type SetupGaps = {
 }
 
 export type GapLine = {
-  key: 'it_owner' | 'general_admin' | 'inboxes'
-  /** True when work goes to nobody; false when it only goes to the wrong address. */
+  key: 'it_owner' | 'general_admin'
+  /** Work goes to nobody: every line the banner keeps is a strong one. */
   strong: boolean
   title: string
   consequence: string
@@ -24,12 +26,6 @@ const ROLE_LINES = [
   { key: 'general_admin', title: 'No General Administrator', consequence: 'Nobody is told of new hires or blocked IT requests.' },
 ] as const
 
-function inboxWords(missing: string[]): string {
-  const it = missing.includes('it')
-  const hr = missing.includes('hr')
-  return it && hr ? 'IT and HR' : it ? 'IT' : 'HR'
-}
-
 export function gapLines(gaps: SetupGaps): GapLine[] {
   const roles: GapLine[] = ROLE_LINES.map((r) => ({
     key: r.key,
@@ -40,14 +36,5 @@ export function gapLines(gaps: SetupGaps): GapLine[] {
       .filter((c) => c.missing_roles.includes(r.key))
       .map((c) => ({ id: c.company_id, name: c.company_name, detail: null })),
   }))
-  const inboxes: GapLine = {
-    key: 'inboxes',
-    strong: false,
-    title: 'No IT or HR inbox',
-    consequence: "Those emails go to the owner's own address instead.",
-    companies: gaps.companies
-      .filter((c) => c.missing_inboxes.length > 0)
-      .map((c) => ({ id: c.company_id, name: c.company_name, detail: inboxWords(c.missing_inboxes) })),
-  }
-  return [...roles, inboxes].filter((l) => l.companies.length > 0)
+  return roles.filter((l) => l.companies.length > 0)
 }

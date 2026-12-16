@@ -30,3 +30,26 @@ export const requestFormInput = z.object({
 })
 
 export type RequestFormInput = z.infer<typeof requestFormInput>
+
+/** The capabilities that let someone file a hiring request — the same three the database insert rule (0136) accepts. */
+const REQUEST_CAPABILITIES = ['jobs.request', 'jobs.edit', 'jobs.approve'] as const
+
+type Company = { id: string; name: string }
+
+/** Only the companies where the signed-in person may request a hire. */
+export function requestableCompanies<C extends Company>(
+  companies: readonly C[],
+  can: (companyId: string, capability: string) => boolean,
+): C[] {
+  return companies.filter((c) => REQUEST_CAPABILITIES.some((cap) => can(c.id, cap)))
+}
+
+/** The company a new request starts on: the first one they may request for, or none. */
+export function defaultRequestCompany(requestable: readonly Company[]): string {
+  return requestable[0]?.id ?? ''
+}
+
+/** Said beside Department when the chosen company has none to pick. */
+export function noDepartmentsHint(companyName: string): string {
+  return `${companyName} has no departments yet — pick another company or ask an admin to add one.`
+}

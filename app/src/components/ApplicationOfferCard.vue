@@ -20,6 +20,7 @@ import {
 import JobStepper from '@/components/JobStepper.vue'
 import CurrencySelect from '@/components/CurrencySelect.vue'
 import { formatMoney } from '@/lib/currency'
+import { firstNameOf, offerSentNotice, type LiveOfferState } from '@/lib/offerJourney'
 
 /**
  * The offer for one application (plan 018b): explicit terms, then a state
@@ -51,11 +52,21 @@ type Offer = {
 
 /** `inPlay` false: rejected, withdrawn, hired or closed with its job — no new offer is drafted. */
 const props = withDefaults(
-  defineProps<{ applicationId: string; companyId: string; canReview: boolean; stage: string; inPlay?: boolean }>(),
-  { inPlay: true },
+  defineProps<{
+    applicationId: string
+    companyId: string
+    canReview: boolean
+    stage: string
+    inPlay?: boolean
+    candidateName?: string | null
+    candidateEmail?: string | null
+  }>(),
+  { inPlay: true, candidateName: null, candidateEmail: null },
 )
 // declined: the application closed as Offer declined too (0140), so the page reloads it.
-const emit = defineEmits<{ accepted: [terms: OfferTerms]; declined: [] }>()
+// state: the live offer (or null), and whether any offer exists at all (history included),
+// after every load, so the page's Next action and chips follow it.
+const emit = defineEmits<{ accepted: [terms: OfferTerms]; declined: []; state: [offer: LiveOfferState | null, anyOffer: boolean] }>()
 
 const auth = useAuthStore()
 // Where the live offer sits on its chain, so the card shows the whole route
@@ -76,8 +87,24 @@ const live = computed(() => offers.value.find((o) => !['declined', 'withdrawn'].
 const history = computed(() => offers.value.filter((o) => o.id !== live.value?.id))
 const canDraft = computed(() => props.canReview && props.inPlay && !live.value && ['interview', 'offer'].includes(props.stage))
 
+const firstName = computed(() => firstNameOf(props.candidateName))
 function actionsFor(o: Offer) {
-  return offerActions(o, auth.personId, can)
+  return offerActions(o, auth.personId, can, firstName.value)
+}
+// After "Send offer to …": where the email went, or that it is ours to send.
+const sentNotice = ref<string | null>(null)
+async function noticeAfterSend(offerId: string): Promise<void> {
+  // candidate_emails (0102, 0106) is not in the generated types; read it untyped.
+  type Query = {
+    select: (c: string) => Query
+    eq: (c: string, v: string) => Query
+    maybeSingle: () => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  }
+  const untyped = supabase as unknown as { from: (table: string) => Query }
+  const { data, error: err } = await untyped.from('candidate_emails').select('email_to').eq('offer_id', offerId).eq('kind', 'offer').maybeSingle()
+  if (err) console.error('Offer email lookup failed:', err.message)
+  const queuedTo = (data as { email_to?: string } | null)?.email_to ?? null
+  sentNotice.value = offerSentNotice(firstName.value, queuedTo, Boolean(props.candidateEmail?.trim()))
 }
 
 /** Only a complete set of terms renders; a seeded `{}` shows as "no terms yet". */
@@ -210,6 +237,20 @@ async function loadSteps(offerId: string | undefined): Promise<void> {
   }
   steps.value = latestRoundSteps((data ?? []) as unknown as TrailRow[])[offerId] ?? []
 }
+// Who the offer waits on in approval: the named approver, else the step's name.
+const waitingOn = computed(() => {
+  const step = steps.value.find((st) => st.state === 'waiting')
+  if (!step) return null
+  return step.who ?? `the ${step.label}`
+})
+watch(
+  () => [live.value?.id, live.value?.status, waitingOn.value, loading.value, offers.value.length] as const,
+  () => {
+    if (loading.value) return
+    emit('state', live.value ? { status: live.value.status, waitingOn: waitingOn.value } : null, offers.value.length > 0)
+  },
+  { immediate: true },
+)
 watch(
   () => live.value?.id + ':' + live.value?.status,
   () => void loadSteps(live.value?.id),
@@ -293,6 +334,7 @@ async function advance(o: Offer, to: string): Promise<void> {
     reason = answer.reason
   }
   busy.value = true
+  sentNotice.value = null
   const { error: err } = await supabase.rpc('advance_offer', {
     p_offer_id: o.id,
     p_to_status: to,
@@ -304,6 +346,7 @@ async function advance(o: Offer, to: string): Promise<void> {
     return
   }
   await load()
+  if (to === 'extended') await noticeAfterSend(o.id)
   if (to === 'declined') emit('declined')
   if (to === 'accepted') {
     const t = terms(o)
@@ -312,7 +355,20 @@ async function advance(o: Offer, to: string): Promise<void> {
 }
 
 onMounted(load)
-defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : null), liveStatus: () => live.value?.status ?? null })
+/** The page's Next action runs the same steps as the card's own buttons. */
+function startDraft(): void {
+  if (canDraft.value && !editing.value) startEditing()
+}
+async function runStep(to: string): Promise<void> {
+  if (live.value && actionsFor(live.value).some((a) => a.to === to)) await advance(live.value, to)
+}
+defineExpose({
+  reload: load,
+  liveTerms: () => (live.value ? terms(live.value) : null),
+  liveStatus: () => live.value?.status ?? null,
+  startDraft,
+  runStep,
+})
 </script>
 
 <template>
@@ -320,7 +376,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
     <div class="card-head">
       <div>
         <h2>Offer</h2>
-        <p>Explicit terms, approved by someone other than the author, then extended.</p>
+        <p>Agree the terms, get them approved, then send the offer.</p>
       </div>
       <button v-if="canDraft && !editing" class="button secondary" type="button" @click="startEditing">
         Draft offer
@@ -335,6 +391,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
       </button>
     </div>
     <p v-if="error" class="error-note" role="alert" style="margin: 16px 24px">{{ error }}</p>
+    <p v-if="sentNotice" class="sent-notice" role="status" data-testid="offer-sent-notice">{{ sentNotice }}</p>
 
     <form v-if="editing" class="terms-form" @submit.prevent="saveTerms">
       <div class="grid">
@@ -416,7 +473,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
           <small>
             Drafted by {{ live.author?.full_name ?? '—' }}
             <template v-if="live.approver"> · approved by {{ live.approver.full_name }}</template>
-            <template v-if="live.extended_at"> · extended {{ new Date(live.extended_at).toLocaleDateString() }}</template>
+            <template v-if="live.extended_at"> · sent {{ new Date(live.extended_at).toLocaleDateString() }}</template>
             <template v-if="live.accepted_at"> · accepted {{ new Date(live.accepted_at).toLocaleDateString() }}</template>
           </small>
           <small v-if="live.band_note" :class="{ 'band-out': live.in_band === false }" data-testid="offer-band">{{ live.band_note }}</small>
@@ -489,6 +546,7 @@ defineExpose({ reload: load, liveTerms: () => (live.value ? terms(live.value) : 
 <style scoped>
 .expiry { display: inline-flex; align-items: center; gap: 6px; }
 .band-out { color: var(--amber); }
+.sent-notice { margin: 12px 24px 0; padding: 9px 12px; border-radius: 9px; background: #eaf4ec; color: var(--green); font-size: 12px; }
 .contract { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 .offer-steps { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 .terms-form { padding: 16px 24px 18px; border-top: 1px solid var(--line); background: #fafbf9; }

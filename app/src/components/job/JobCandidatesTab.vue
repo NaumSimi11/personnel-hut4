@@ -21,13 +21,13 @@ import { criteriaFor } from '@/lib/interviews'
 import type { JobDetail } from '@/lib/jobWorkspace'
 import type { NextAction } from '@/lib/hiringFlow'
 import { STAGE_LABEL, closedOutcome, firstOpenStatus, noStatusesHint, statusFilterGroups, statusLabels } from '@/lib/stageStatuses'
-import { CANDIDATE_COLUMNS, keepSelected, landingStage, splitClosed, stageFromQuery, stageViews, type CandidateRow, type StageViewKey } from '@/lib/candidateStages'
+import { CANDIDATE_COLUMNS, keepSelected, rowStatusLabel, landingStage, splitClosed, stageFromQuery, stageViews, type CandidateRow, type StageViewKey } from '@/lib/candidateStages'
 
 /**
  * The job's Candidates tab (plan 2026-11-30, Task 5): one stage at a time
  * (?stage=, Screening by default), each candidate with one button for their
- * next step. Inviting moves the candidate to Interview and opens the schedule
- * form here; their interviews open in the row to be marked held and scored;
+ * next step. Inviting opens the schedule form here and moves the candidate to
+ * Interview only once the interview is saved (cancelled: they stay put); their interviews open in the row to be marked held and scored;
  * Make offer moves them to Offer and goes to the offer terms. The list is
  * paged (LIST_PAGE) and filtered by stage in the query, with each row's
  * interviews and offers in the same query. Closed rows wait under "Closed".
@@ -187,18 +187,20 @@ async function moveTo(app: CandidateRow, stageKey: 'interview' | 'offer'): Promi
   return true
 }
 
-async function openSchedule(app: CandidateRow): Promise<void> {
+// The candidate an open "Invite to interview" is for; they move to Interview only once it is saved.
+const inviting = ref<CandidateRow | null>(null)
+
+async function openSchedule(app: CandidateRow, invite = false): Promise<void> {
+  inviting.value = invite ? app : null
   scheduleFor.value = app.id
   await nextTick()
   scheduleDialog.value?.open()
 }
 
-/** Invite: into Interview first, so a cancelled form leaves them there with "Schedule interview". */
+/** Invite: book the interview first; a cancelled form leaves the candidate where they were. */
 async function invite(app: CandidateRow): Promise<void> {
-  if (!(await moveTo(app, 'interview'))) return
-  emit('changed')
-  await showStage('interview') // the stage watch reloads the list
-  await openSchedule(app)
+  actionError.value = null
+  await openSchedule(app, true)
 }
 
 async function makeOffer(app: CandidateRow): Promise<void> {
@@ -208,6 +210,20 @@ async function makeOffer(app: CandidateRow): Promise<void> {
 }
 
 async function onScheduled(warning: string | null): Promise<void> {
+  const invited = inviting.value
+  inviting.value = null
+  if (invited && invited.stage_key === 'screening') {
+    if (!(await moveTo(invited, 'interview'))) {
+      // The interview is booked; only the stage move was refused — say both.
+      actionError.value = `Interview booked, but ${invited.candidate?.full_name ?? 'the candidate'} was not moved to Interview: ${actionError.value ?? ''}`.trim()
+      await reload()
+      return
+    }
+    actionError.value = warning
+    emit('changed')
+    await showStage('interview') // the stage watch reloads the list
+    return
+  }
   actionError.value = warning
   await reload()
 }
@@ -228,6 +244,7 @@ async function openConfirmHire(app: CandidateRow): Promise<void> {
     jobTitle: props.job.title,
     companyId: props.job.company_id,
     startDate: offer.startDate, // the agreed start date, as on the application page
+    offerPay: offer.pay, // and the agreed pay
   })
 }
 
@@ -347,7 +364,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
         :can-review="canReview"
         :can-approve-offer="canApproveOffer"
         :can-source="canSource"
-        :status-label="a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null"
+        :status-label="rowStatusLabel(a.sub_status_key, a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null, a.interviews)"
         :selected="selectedIds.includes(a.id)"
         :selectable="a.stage_key !== 'hired'"
         :busy="busyId !== null"
@@ -373,7 +390,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
           :can-review="canReview"
           :can-approve-offer="canApproveOffer"
           :can-source="canSource"
-          :status-label="a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null"
+          :status-label="rowStatusLabel(a.sub_status_key, a.sub_status_key ? (labels[a.sub_status_key] ?? null) : null, a.interviews)"
           :closed-as="closedOutcome(a, statusRows)"
           :selected="false"
           :selectable="false"
@@ -399,7 +416,7 @@ async function deleteApplication(app: CandidateRow): Promise<void> {
     <AddEmployeeDialog ref="confirmHireDialog" @created="onHired" />
     <RejectApplicationDialog ref="rejectDialog" :rows="statusRows" @decided="reload" />
     <StatusDialog ref="statusDialog" :applications="statusApplications" :rows="statusRows" :stage-key="stage" :skip="job.skip_statuses ?? []" @logged="onStatusSet" />
-    <ScheduleInterviewDialog ref="scheduleDialog" :application-id="scheduleFor" :company-id="job.company_id" @scheduled="onScheduled" />
+    <ScheduleInterviewDialog ref="scheduleDialog" :application-id="scheduleFor" :company-id="job.company_id" @scheduled="onScheduled" @cancel="inviting = null" />
   </div>
 </template>
 

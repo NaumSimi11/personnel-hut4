@@ -51,9 +51,10 @@ export function latestRoundSteps(rows: readonly TrailRow[]): Record<string, Trai
   return out
 }
 
+/** One step's line. Shown in an <ol>, which numbers it — so no number here. */
 export function stepLine(s: TrailStep): string {
   const who = s.who ? ` · ${s.who}` : ''
   const note = s.comment && s.state !== 'done' ? ` — “${s.comment}”` : ''
   const verb = { done: 'approved', waiting: 'waiting', next: 'next', returned: 'asked for changes', stopped: 'stopped' }[s.state]
-  return `${s.position}. ${s.label}: ${verb}${who}${note}`
+  return `${s.label}: ${verb}${who}${note}`
 }

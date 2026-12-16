@@ -24,7 +24,8 @@ import { stageLabel } from '@/lib/dashboard'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { candidateNextStep } from '@/lib/hiringJourney'
 import { criteriaFor } from '@/lib/interviews'
-import type { OfferTerms } from '@/lib/offers'
+import { offerPayTerms, type OfferTerms } from '@/lib/offers'
+import { firstNameOf, mayConfirmHire, offerJourneyStep, showSubStatus, type LiveOfferState } from '@/lib/offerJourney'
 import { missingRecordMessage } from '@/lib/missingRecord'
 import StatusDialog, { type OutreachApplication } from '@/components/StatusDialog.vue'
 import { notResponding, outreachLine, type SubStatusRow } from '@/lib/outreach'
@@ -232,6 +233,42 @@ const confirmHireDialog = ref<InstanceType<typeof AddEmployeeDialog> | null>(nul
 const offerCard = ref<InstanceType<typeof ApplicationOfferCard> | null>(null)
 
 const guidance = computed(() => candidateNextStep(application.value?.stage_key ?? '', application.value?.in_play ?? true))
+// The live offer as the offer card last loaded it (null: none yet).
+const liveOffer = ref<LiveOfferState | null>(null)
+// Any offer row at all, history included: the header's "Offer made" waits for one.
+const anyOffer = ref(false)
+function onOfferState(offer: LiveOfferState | null, any: boolean): void {
+  liveOffer.value = offer
+  anyOffer.value = any
+}
+const candidateFirstName = computed(() => firstNameOf(application.value?.candidate?.full_name))
+// At the Offer stage — or earlier once an offer is drafted — the Next action follows the offer itself.
+const offerInPlay = computed(() => {
+  const a = application.value
+  if (!a || !a.in_play) return false
+  return a.stage_key === 'offer' || (a.stage_key === 'interview' && liveOffer.value !== null)
+})
+const offerStep = computed(() => offerJourneyStep(liveOffer.value, candidateFirstName.value))
+async function runOfferStep(): Promise<void> {
+  switch (offerStep.value.action) {
+    case 'draft':
+      offerCard.value?.startDraft()
+      focusSection('candidate-offer')
+      return
+    case 'submit':
+      await offerCard.value?.runStep('in_approval')
+      return
+    case 'send':
+      await offerCard.value?.runStep('extended')
+      focusSection('candidate-offer')
+      return
+    case 'confirm':
+      openConfirmHire()
+      return
+    default:
+      focusSection('candidate-offer')
+  }
+}
 function focusSection(id: string): void {
   const section = document.getElementById(id)
   section?.scrollIntoView({ block: 'start' })
@@ -543,7 +580,7 @@ async function moveTo(stageKey: StageKey): Promise<void> {
 
 function openConfirmHire(): void {
   if (!application.value) return
-  // An accepted offer carries the agreed start date into the hire.
+  // An accepted offer carries the agreed start date and pay into the hire.
   const accepted: OfferTerms | null = offerCard.value?.liveStatus() === 'accepted' ? offerCard.value.liveTerms() : null
   // 0128: no hire without an accepted offer; say so before the form, not after it.
   if (!accepted) {
@@ -558,6 +595,7 @@ function openConfirmHire(): void {
     jobTitle: application.value.job?.title ?? '',
     companyId: application.value.company_id,
     startDate: accepted?.start_date,
+    offerPay: offerPayTerms(accepted),
   })
 }
 
@@ -620,7 +658,7 @@ onMounted(() => {
         <div class="head-badges">
           <span class="badge stage-badge" :class="stageBadgeClass(application.stage_key, application.in_play)">{{ stageLabel(application.stage_key) }}</span>
           <span v-if="closure" class="badge sub-badge" data-testid="closure-badge">{{ closure }}</span>
-          <span v-else-if="subStatusLabel" class="badge sub-badge" :class="{ red: closedAs }" data-testid="sub-badge">{{ subStatusLabel }}</span>
+          <span v-else-if="subStatusLabel && showSubStatus(application.sub_status_key, anyOffer)" class="badge sub-badge" :class="{ red: closedAs }" data-testid="sub-badge">{{ subStatusLabel }}</span>
           <span v-if="notRespondingNow" class="badge amber" data-testid="not-responding-badge">Not responding</span>
           <span v-if="flags?.former_employee" class="badge amber" data-testid="former-employee-badge">Former employee</span>
           <span v-if="flags?.other_applications" class="badge" data-testid="other-applications-badge">
@@ -660,11 +698,16 @@ onMounted(() => {
       <section class="card journey-focus" aria-label="Candidate next step">
         <div>
           <div class="eyebrow">{{ isTerminal ? 'Outcome' : 'Next action' }}</div>
-          <h2>{{ !isTerminal && application.next_action ? application.next_action : guidance.title }}</h2>
+          <h2 v-if="offerInPlay" data-testid="offer-next-step">{{ offerStep.title }}</h2>
+          <h2 v-else>{{ !isTerminal && application.next_action ? application.next_action : guidance.title }}</h2>
           <p v-if="!isTerminal">Owner: {{ application.owner?.full_name ?? 'Not assigned' }} &middot; {{ application.next_action_due ? `Due ${application.next_action_due}` : 'No due date set' }}</p>
           <p v-if="!isTerminal && !application.owner">Assign an owner in Decision so this candidate has a clear point of contact.</p>
         </div>
-        <template v-if="canReview && !isTerminal">
+        <template v-if="canReview && offerInPlay">
+          <button v-if="offerStep.label" class="button" type="button" data-testid="offer-next-button" @click="runOfferStep">{{ offerStep.label }}</button>
+          <button class="button secondary" type="button" @click="openHandoff('assign')">Edit assignment</button>
+        </template>
+        <template v-else-if="canReview && !isTerminal">
           <button v-if="application.stage_key === 'screening'" class="button" type="button" @click="openHandoff('outcome')">Record screening outcome</button>
           <button v-else class="button" type="button" @click="focusSection(guidance.target)">{{ guidance.label }}</button>
           <button class="button secondary" type="button" @click="openHandoff('assign')">Edit assignment</button>
@@ -784,7 +827,10 @@ onMounted(() => {
             :can-review="canReview"
             :stage="application.stage_key"
             :in-play="application.in_play"
+            :candidate-name="application.candidate?.full_name ?? null"
+            :candidate-email="application.candidate?.email ?? null"
             @declined="load"
+            @state="onOfferState"
           />
           </section>
 
@@ -882,7 +928,7 @@ onMounted(() => {
                       Prepare offer
                     </button>
                     <button
-                      v-if="application.stage_key === 'offer'"
+                      v-if="application.stage_key === 'offer' && mayConfirmHire(liveOffer?.status)"
                       class="button small-btn"
                       type="button"
                       :disabled="stageBusy"

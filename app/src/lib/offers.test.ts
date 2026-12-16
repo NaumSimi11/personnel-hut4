@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerStartDate, offerTermsInput, termsFromOffer } from './offers'
+import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerPayTerms, offerStartDate, offerStatusLabel, offerTermsInput, termsFromOffer } from './offers'
 
 describe('offerTermsInput', () => {
   it('accepts salary, currency, pay basis, start date and employment type', () => {
@@ -86,8 +86,8 @@ describe('offerActions', () => {
   })
 
   it('walks approved → extended → accepted / declined; once extended only the candidate\'s answer is left', () => {
-    expect(offerActions({ status: 'approved', created_by: me }, me, can(['candidates.review']))).toEqual([
-      { to: 'extended', label: 'Mark as extended' },
+    expect(offerActions({ status: 'approved', created_by: me }, me, can(['candidates.review']), 'Marija')).toEqual([
+      { to: 'extended', label: 'Send offer to Marija' },
       { to: 'withdrawn', label: 'Withdraw offer' },
     ])
     expect(offerActions({ status: 'extended', created_by: me }, me, can(['candidates.review']))).toEqual([
@@ -118,7 +118,7 @@ describe('OFFER_STAGES', () => {
       'Drafted',
       'In approval',
       'Approved',
-      'Extended',
+      'Sent',
       'Accepted',
     ])
   })
@@ -180,7 +180,28 @@ describe('offerNextStep', () => {
     expect(primaries('draft', ['candidates.review']).map((a) => a.label)).toEqual(['Submit for approval'])
     expect(primaries('in_approval', ['candidates.review', 'offer.approve']).map((a) => a.label)).toEqual(['Approve'])
     expect(primaries('in_approval', ['candidates.review'])).toEqual([])
-    expect(primaries('approved', ['candidates.review']).map((a) => a.label)).toEqual(['Mark as extended'])
+    expect(primaries('approved', ['candidates.review']).map((a) => a.label)).toEqual(['Send offer to the candidate'])
     expect(primaries('extended', ['candidates.review']).map((a) => a.label)).toEqual(['Candidate accepted'])
+  })
+})
+
+describe('offer words without jargon', () => {
+  it('calls an extended offer "sent"', () => {
+    expect(offerStatusLabel('extended')).toBe('sent')
+    expect(offerStatusLabel('in_approval')).toBe('in approval')
+    expect(OFFER_STAGES.find((s) => s.id === 'extended')?.label).toBe('Sent')
+  })
+})
+
+describe('offerPayTerms — the agreed pay an accepted offer carries into the hire', () => {
+  it('reads salary, currency, pay basis and employment type from stored terms', () => {
+    expect(offerPayTerms({ salary: 45000, currency: 'MKD', pay_basis: 'monthly', employment_type: 'full_time', start_date: '2027-01-04' })).toEqual({
+      salary: 45000, currency: 'MKD', payBasis: 'monthly', employmentType: 'full_time',
+    })
+  })
+  it('gives nothing for terms without a usable salary', () => {
+    expect(offerPayTerms({})).toBeUndefined()
+    expect(offerPayTerms(null)).toBeUndefined()
+    expect(offerPayTerms({ salary: 0, currency: 'MKD' })).toBeUndefined()
   })
 })

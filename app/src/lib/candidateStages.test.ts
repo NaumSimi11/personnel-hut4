@@ -6,6 +6,7 @@ import {
   nextInterview,
   offerLink,
   rowNextAction,
+  rowStatusLabel,
   splitClosed,
   landingStage,
   stageFromQuery,
@@ -182,5 +183,28 @@ describe('offerLink', () => {
       const next = rowNextAction({ ...r, interviews: [] }, 'open')
       expect(Boolean(next) && Boolean(link?.primary)).toBe(false)
     }
+  })
+})
+
+describe('rowNextAction with scorecards (walkthrough, 16 Dec)', () => {
+  it('a submitted scorecard is enough for Make offer', () => {
+    const row = { stage_key: 'interview', in_play: true, interviews: [{ status: 'scheduled' }], offers: null, scorecards: [{ id: 's1' }] }
+    expect(rowNextAction(row, 'open')?.kind).toBe('offer')
+  })
+})
+
+describe('rowStatusLabel — the row chip after an interview is booked', () => {
+  const fmt = (iso: string) => iso.slice(0, 10)
+  it('says "Interview booked <date>" instead of "To schedule" once one is booked', () => {
+    const interviews = [
+      { status: 'scheduled', scheduled_at: '2026-12-20T09:00:00Z' },
+      { status: 'scheduled', scheduled_at: '2026-12-18T09:00:00Z' },
+    ]
+    expect(rowStatusLabel('interview_to_schedule', 'To schedule', interviews, fmt)).toBe('Interview booked 2026-12-18')
+  })
+  it('keeps "To schedule" when nothing is booked, and every other status as it is', () => {
+    expect(rowStatusLabel('interview_to_schedule', 'To schedule', [{ status: 'cancelled', scheduled_at: '2026-12-18T09:00:00Z' }], fmt)).toBe('To schedule')
+    expect(rowStatusLabel('interview_hr', 'HR interview', [{ status: 'scheduled', scheduled_at: '2026-12-18T09:00:00Z' }], fmt)).toBe('HR interview')
+    expect(rowStatusLabel(null, null, null, fmt)).toBeNull()
   })
 })

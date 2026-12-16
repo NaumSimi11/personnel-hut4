@@ -52,7 +52,9 @@ export function jobIsWorkable(jobStatus: string): boolean {
 /**
  * The single next step for a candidate, or null when there is none to take:
  * the job is not ready or open, the application is out of play, an interview is booked
- * but not yet held, or the offer is not yet accepted.
+ * but not yet held (and nobody has sent a scorecard), or the offer is not yet accepted.
+ * A submitted scorecard is enough for Make offer — nobody has to find "Mark completed"
+ * first (walkthrough, 16 Dec).
  */
 export function nextAction(a: {
   stage_key: string
@@ -60,13 +62,15 @@ export function nextAction(a: {
   jobStatus: string
   interviews: { status: 'scheduled' | 'completed' | 'cancelled' }[]
   offerAccepted: boolean
+  /** Scorecards submitted for this application (any interview). */
+  scorecards?: number
 }): NextAction {
   if (!a.in_play || !jobIsWorkable(a.jobStatus)) return null
   switch (a.stage_key) {
     case 'screening':
       return { kind: 'invite', label: 'Invite to interview' }
     case 'interview':
-      if (a.interviews.some((i) => i.status === 'completed')) return { kind: 'offer', label: 'Make offer' }
+      if ((a.scorecards ?? 0) > 0 || a.interviews.some((i) => i.status === 'completed')) return { kind: 'offer', label: 'Make offer' }
       if (a.interviews.some((i) => i.status === 'scheduled')) return null
       return { kind: 'schedule', label: 'Schedule interview' }
     case 'offer':

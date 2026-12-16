@@ -124,6 +124,7 @@ test('one candidate walks screening → interview → offer from the Candidates 
   await expect(page).toHaveURL(/stage=interview/)
   await expect(row.locator('.badge')).toHaveText('Interview')
   await expect(row.getByTestId('row-interview')).toBeVisible()
+  await expect(row.getByTestId('sub-badge')).toHaveText(/^Interview booked /)
   await expect(row.locator('[data-testid^="next-"]')).toHaveCount(0)
 
   // Open the row: mark the interview held, and Make offer appears.
@@ -150,7 +151,7 @@ test('one candidate walks screening → interview → offer from the Candidates 
   await expect(page.locator('#candidate-offer')).toBeVisible()
 })
 
-test('invite then cancel keeps candidate under Interview', async ({ page }) => {
+test('invite then cancel leaves the candidate in Screening', async ({ page }) => {
   await signIn(page)
   const row = await addCandidate(page, 'Bea')
 
@@ -160,12 +161,11 @@ test('invite then cancel keeps candidate under Interview', async ({ page }) => {
   await schedule.getByRole('button', { name: 'Cancel' }).click()
   await expect(schedule).toBeHidden()
 
-  await expect(page).toHaveURL(/stage=interview/)
-  await expect(row.locator('.badge')).toHaveText('Interview')
-  await expect(row.getByTestId('sub-badge')).toHaveText('To schedule')
-  await expect(row.getByRole('button', { name: 'Schedule interview' })).toBeVisible()
+  await expect(page).toHaveURL(/stage=screening/)
+  await expect(row.locator('.badge')).toHaveText('Screening')
+  await expect(row.getByRole('button', { name: 'Invite to interview' })).toBeVisible()
 
-  // The DB agrees: in play at Interview, no interview booked.
+  // The DB agrees: still in Screening, no interview booked.
   const db = serviceClient()
   const { data: app } = await db
     .from('applications')
@@ -173,7 +173,7 @@ test('invite then cancel keeps candidate under Interview', async ({ page }) => {
     .eq('job_id', jobId)
     .eq('candidate.email', `${EMAIL_PREFIX}bea@example.test`)
     .single()
-  expect(app?.stage_key).toBe('interview')
+  expect(app?.stage_key).toBe('screening')
   expect(app?.in_play).toBe(true)
   expect(app?.interviews).toEqual([])
 })

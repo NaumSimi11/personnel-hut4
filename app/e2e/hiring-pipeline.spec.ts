@@ -210,16 +210,16 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(appRow.locator('.badge')).toHaveText('Screening')
   await expect(appRow.getByTestId('sub-badge')).toHaveText('Sourced')
 
-  // Step 4: Invite to interview moves them to Interview / To schedule and opens the schedule form.
+  // Step 4: Invite to interview opens the schedule form; saving it moves them to Interview.
   await appRow.getByRole('button', { name: 'Invite to interview' }).click()
   const schedule = page.getByTestId('schedule-interview-dialog')
   await expect(schedule).toBeVisible()
-  await expect(page).toHaveURL(/stage=interview/)
-  await expect(appRow.locator('.badge')).toHaveText('Interview')
-  await expect(appRow.getByTestId('sub-badge')).toHaveText('To schedule')
   await schedule.getByLabel('When').fill(tomorrowAtTen())
   await schedule.getByRole('button', { name: 'Save interview' }).click()
   await expect(schedule).toBeHidden()
+  await expect(page).toHaveURL(/stage=interview/)
+  await expect(appRow.locator('.badge')).toHaveText('Interview')
+  await expect(appRow.getByTestId('sub-badge')).toHaveText(/^Interview booked /)
   await expect(appRow.getByTestId('row-interview')).toBeVisible()
 
   // The interview is held: open the row, mark it completed; Make offer is the next step.
@@ -229,10 +229,11 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(makeOffer).toBeVisible()
   await makeOffer.click()
 
-  // Make offer: Offered / Offer made, on the application's offer card.
+  // Make offer: Offered, on the application's offer card; "Offer made" waits for an offer to exist.
   await expect(page).toHaveURL(/\/hiring\/applications\/[^/]+#candidate-offer$/)
   await expect(page.locator('.stage-badge')).toHaveText('Offered')
-  await expect(page.getByTestId('sub-badge')).toHaveText('Offer made')
+  await expect(page.getByTestId('sub-badge')).toHaveCount(0)
+  await expect(page.getByTestId('offer-next-step')).toHaveText('Draft the offer')
   const offer = page.locator('#candidate-offer .offer-card')
   await offer.getByRole('button', { name: 'Draft offer' }).click()
   await offer.locator('#offer-salary').fill('42000')
@@ -243,9 +244,10 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await offer.locator('#offer-type').selectOption('full_time')
   await offer.getByRole('button', { name: 'Save terms' }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('draft')
+  await expect(page.getByTestId('sub-badge')).toHaveText('Offer made')
   await offer.getByRole('button', { name: 'Submit for approval' }).click()
   await offer.getByRole('button', { name: 'Approve' }).click()
-  await offer.getByRole('button', { name: 'Mark as extended' }).click()
+  await offer.getByRole('button', { name: /^Send offer to / }).click()
   await offer.getByRole('button', { name: 'Candidate accepted' }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('accepted')
 

@@ -77,6 +77,7 @@ export type FlowRow = {
   in_play: boolean
   interviews: ReadonlyArray<{ status: string }> | null
   offers: ReadonlyArray<{ status: string }> | null
+  scorecards?: ReadonlyArray<{ id: string }> | null
 }
 
 /** nextAction from a row and the interviews and offers embedded in its query. */
@@ -87,7 +88,25 @@ export function rowNextAction(row: FlowRow, jobStatus: string): NextAction {
     jobStatus,
     interviews: (row.interviews ?? []).flatMap((i) => (isInterviewStatus(i.status) ? [{ status: i.status }] : [])),
     offerAccepted: (row.offers ?? []).some((o) => o.status === 'accepted'),
+    scorecards: (row.scorecards ?? []).length,
   })
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+/**
+ * The row's status chip. "To schedule" stops being true once an interview is
+ * booked, so the chip says when instead; every other status reads as it is.
+ */
+export function rowStatusLabel(
+  subStatusKey: string | null,
+  label: string | null,
+  interviews: ReadonlyArray<{ status: string; scheduled_at: string }> | null,
+  formatDate: (iso: string) => string = shortDate,
+): string | null {
+  if (subStatusKey !== 'interview_to_schedule') return label
+  const booked = nextInterview(interviews)
+  return booked ? `Interview booked ${formatDate(booked.scheduled_at)}` : label
 }
 
 /** The earliest interview still to be held, for the row's line. */
@@ -146,6 +165,7 @@ export type CandidateRow = {
   employment_period: { person_id: string } | null
   interviews: { status: string; kind: string; scheduled_at: string }[] | null
   offers: { status: string; created_at: string }[] | null
+  scorecards?: { id: string }[] | null
 }
 
 export const CANDIDATE_COLUMNS = `id, stage_key, sub_status_key, in_play, closed_at, closed_reason, next_action, next_action_due,
@@ -154,4 +174,5 @@ export const CANDIDATE_COLUMNS = `id, stage_key, sub_status_key, in_play, closed
        owner:people!applications_owner_id_fkey(full_name),
        employment_period:employment_periods!applications_employment_period_id_fkey(person_id),
        interviews(status, kind, scheduled_at),
-       offers(status, created_at)`
+       offers(status, created_at),
+       scorecards(id)`

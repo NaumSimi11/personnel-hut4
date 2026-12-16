@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { locationName } from '@/lib/employeeLocations'
 import { DEFAULT_CURRENCY } from '@/lib/currency'
+import type { OfferPay } from '@/lib/offers'
 
 /**
  * The Add employee form (plan 046): one screen, four sections, one call to
@@ -70,6 +71,9 @@ export const employeeInput = personBasicsInput
 
 export type EmployeeForm = z.infer<typeof employeeInput>
 
+/** The intro's promise, kept beside the schema it describes: these five are all employeeInput insists on. */
+export const REQUIRED_FIELDS_HINT = 'Only the name, company, job title, start date and location are required.'
+
 export function emptyForm(today: string): EmployeeForm {
   return {
     fullName: '',
@@ -111,6 +115,8 @@ export type ApplicationTarget = {
   companyId: string
   /** The accepted offer's agreed date, when there is one. */
   startDate?: string
+  /** The accepted offer's agreed pay and employment type, when there is one. */
+  offerPay?: OfferPay
 }
 
 /**
@@ -154,6 +160,38 @@ export function withRequestDefaults(form: EmployeeForm, d: RequestDefaults): Emp
     employmentTypeKey: d.employmentTypeKey ?? form.employmentTypeKey,
     managerId: d.managerId ?? form.managerId,
   }
+}
+
+const OFFER_PAY_NOTE = 'Agreed in the offer'
+
+/**
+ * The accepted offer's terms go into the hire: its employment type always,
+ * and its pay when this person may propose pay (salary.propose) — otherwise
+ * the pay stays empty, so the hire is not refused for it, and agreedPayLine
+ * says who adds it. Applied after the request defaults: the offer is newer.
+ */
+export function withOfferPay(form: EmployeeForm, pay: OfferPay | undefined, canSetPay: boolean): EmployeeForm {
+  if (!pay) return form
+  return {
+    ...form,
+    employmentTypeKey: pay.employmentType || form.employmentTypeKey,
+    ...(canSetPay
+      ? {
+          payAmount: String(pay.salary),
+          payCurrency: pay.currency || form.payCurrency,
+          payBasisKey: pay.payBasis || form.payBasisKey,
+          payNote: form.payNote || OFFER_PAY_NOTE,
+        }
+      : {}),
+  }
+}
+
+const amount = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 })
+
+/** For someone who cannot set pay: the offer's pay is not lost, someone who manages pay adds it. */
+export function agreedPayLine(pay: OfferPay, basisLabel: string): string {
+  const what = [amount.format(pay.salary), pay.currency, basisLabel.toLowerCase()].filter(Boolean).join(' ')
+  return `The agreed pay (${what}) will be added by someone who manages pay.`
 }
 
 export type Sections = { personal: boolean; pay: boolean }

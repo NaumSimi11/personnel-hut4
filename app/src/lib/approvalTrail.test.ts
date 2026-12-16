@@ -13,7 +13,7 @@ describe('approval trail', () => {
       row({ round: 2, position: 2, label: 'Finance', approver: { full_name: 'Fia' } }),
       row({ round: 2, position: 3, label: 'Director' }),
     ]).r1
-    expect(steps.map(stepLine)).toEqual(['1. HR: approved · Rita', '2. Finance: waiting · Fia', '3. Director: next'])
+    expect(steps.map(stepLine)).toEqual(['HR: approved · Rita', 'Finance: waiting · Fia', 'Director: next'])
   })
 
   it('a step reopened after changes shows as waiting again', () => {
@@ -27,6 +27,13 @@ describe('approval trail', () => {
 
   it('says who asked for changes and why', () => {
     const [s] = latestRoundSteps([row({ status: 'changes_requested', comment: 'Lower it', actor: { full_name: 'Alex' } })]).r1
-    expect(stepLine(s)).toBe('1. HR: asked for changes · Alex — “Lower it”')
+    expect(stepLine(s)).toBe('HR: asked for changes · Alex — “Lower it”')
+  })
+})
+
+describe('stepLine in a numbered list', () => {
+  it('leaves the number to the list, so a step never reads "1. 1. Hiring approver"', () => {
+    const [s] = latestRoundSteps([row({ label: 'Hiring approver' })]).r1
+    expect(stepLine(s)).toBe('Hiring approver: waiting')
   })
 })

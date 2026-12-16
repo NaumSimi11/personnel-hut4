@@ -19,6 +19,7 @@ import ApprovalRoutesPanel from '@/components/hiring/ApprovalRoutesPanel.vue'
 import HiringSettingsPanel from '@/components/hiring/HiringSettingsPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { latestRoundSteps, stepLine, type TrailRow, type TrailStep } from '@/lib/approvalTrail'
+import { currentOpenSteps, mayDecideRequest, type DecisionStep } from '@/lib/requestDecision'
 import { awaitingLabel } from '@/lib/companyOps'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { todayDb } from '@/lib/compensation'
@@ -122,8 +123,9 @@ function badgeClass(status: string): string {
   return ''
 }
 
-function canDecide(status: string): boolean {
-  return status === 'submitted' || status === 'changes_requested'
+/** Approve / Request changes / Reject only for someone the server would let decide the current step. */
+function canDecide(r: HiringRequestRow): boolean {
+  return mayDecideRequest(r, currentSteps.value[r.id], decisionViewer.value, listedForMe.value.has(r.id))
 }
 /** The requester revises a request that was sent back (jobs.edit and admins may too). */
 function canRevise(r: HiringRequestRow): boolean {
@@ -282,21 +284,38 @@ async function onDecided(status: 'changes_requested' | 'rejected'): Promise<void
 }
 // The approval route of each request (0104; spec 1.4): every step of the latest round.
 const trails = ref<Record<string, TrailStep[]>>({})
+// The step waiting on each request, and the requests My approvals lists for
+// this person — together they decide who sees the decision buttons.
+const currentSteps = ref<Record<string, DecisionStep>>({})
+const listedForMe = ref<ReadonlySet<string>>(new Set())
+const decisionViewer = computed(() => ({ personId: auth.personId, isAdmin: auth.isAdmin, can: auth.can }))
 async function loadTrails(ids: string[]): Promise<void> {
   if (!ids.length) {
     trails.value = {}
+    currentSteps.value = {}
+    listedForMe.value = new Set()
     return
   }
-  const { data, error: err } = await supabase
-    .from('approval_tasks')
-    .select('subject_id, round, position, label, status, comment, acted_at, approver:people!approval_tasks_approver_id_fkey(full_name), actor:people!approval_tasks_acted_by_fkey(full_name)')
-    .eq('subject_type', 'request')
-    .in('subject_id', ids)
+  const [{ data, error: err }, mine] = await Promise.all([
+    supabase
+      .from('approval_tasks')
+      .select('subject_id, round, position, label, status, comment, acted_at, approver_id, capability, approver:people!approval_tasks_approver_id_fkey(full_name), actor:people!approval_tasks_acted_by_fkey(full_name)')
+      .eq('subject_type', 'request')
+      .in('subject_id', ids),
+    supabase.rpc('my_approvals'),
+  ])
+  if (mine.error) console.error('my_approvals failed:', mine.error.message)
+  listedForMe.value = new Set(
+    ((mine.data ?? []) as { subject_type: string; subject_id: string }[])
+      .filter((t) => t.subject_type === 'request')
+      .map((t) => t.subject_id),
+  )
   if (err) {
     console.error('Approval trail load failed:', err.message)
     return
   }
   trails.value = latestRoundSteps((data ?? []) as unknown as TrailRow[])
+  currentSteps.value = currentOpenSteps((data ?? []) as unknown as DecisionStep[])
 }
 
 const viewer = computed(() => ({ personId: auth.personId, can: (c: string, cap: string) => auth.can(c, cap) }))
@@ -566,7 +585,7 @@ onMounted(async () => {
             <div v-if="canRevise(r)" class="row-actions">
               <button class="button small-btn" type="button" :disabled="busyId === r.id" @click="revise(r)">Edit and resubmit</button>
             </div>
-            <div v-if="canDecide(r.status)" class="row-actions">
+            <div v-if="canDecide(r)" class="row-actions">
               <button
                 class="button secondary small-btn"
                 type="button"

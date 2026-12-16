@@ -69,6 +69,9 @@ export const employeeInput = personBasicsInput
 
 export type EmployeeForm = z.infer<typeof employeeInput>
 
+/** The intro's promise, kept beside the schema it describes: these five are all employeeInput insists on. */
+export const REQUIRED_FIELDS_HINT = 'Only the name, company, job title, start date and location are required.'
+
 export function emptyForm(today: string): EmployeeForm {
   return {
     fullName: '',

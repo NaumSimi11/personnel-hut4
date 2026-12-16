@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  REQUIRED_FIELDS_HINT,
   emptyForm,
   employeeInput,
   hiddenSectionProblem,
@@ -138,5 +139,26 @@ describe('location on every employee (25 Nov)', () => {
     expect(r.success).toBe(false)
     expect(r.success ? '' : r.error.issues[0]?.message).toBe('Type where they work, e.g. Skopje, Struga or Vilnius, Lithuania.')
     expect(employeeInput.safeParse({ ...base, locationName: 'Struga' }).success).toBe(true)
+  })
+})
+
+describe('required fields say what the form checks (walkthrough, 16 Dec)', () => {
+  const base = {
+    ...emptyForm('2026-12-16'),
+    fullName: 'Marija Petrovska',
+    companyId: '10000000-0000-4000-8000-00000000000a',
+    jobTitle: 'Accountant',
+    locationName: 'Skopje',
+  }
+
+  it('names the location among the required fields', () => {
+    expect(REQUIRED_FIELDS_HINT).toBe('Only the name, company, job title, start date and location are required.')
+  })
+
+  it('a form with exactly those filled passes; without a location it is refused', () => {
+    expect(employeeInput.safeParse(base).success).toBe(true)
+    const noPlace = employeeInput.safeParse({ ...base, locationName: '' })
+    expect(noPlace.success).toBe(false)
+    expect(noPlace.error?.issues[0]?.path).toEqual(['locationName'])
   })
 })

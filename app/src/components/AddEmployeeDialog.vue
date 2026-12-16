@@ -18,6 +18,7 @@ import {
   hiddenSectionProblem,
   messageFor,
   prefillFromApplication,
+  REQUIRED_FIELDS_HINT,
   sectionsFor,
   shouldStartOnboarding,
   successLine,
@@ -258,7 +259,7 @@ function close(): void {
       <div class="eyebrow">{{ isHire ? 'Recruitment' : 'Employee records' }}</div>
       <h2 id="add-employee-title">{{ isHire ? `Confirm the hire of ${target?.candidateName || 'this candidate'}.` : 'Add an employee.' }}</h2>
       <p class="hint">
-        Everything on one screen; only the name, company, title and start date are required. The record is
+        Everything on one screen. {{ REQUIRED_FIELDS_HINT }} The record is
         created with its employment{{ form.startOnboarding ? ' and the onboarding checklist' : '' }} in one step
         — no sign-in account; invite them separately when they should have access.
       </p>
@@ -321,8 +322,9 @@ function close(): void {
             </div>
           </div>
           <div class="field">
-            <label for="ae-location">Location</label>
-            <LocationInput id="ae-location" v-model="form.locationName" :suggestions="structure.locations.map((l) => l.name)" aria-label="Location" />
+            <label for="ae-location">Location (required)</label>
+            <!-- LocationInput puts the id on its <input>, so the label above names it (no aria-label to override it). -->
+            <LocationInput id="ae-location" v-model="form.locationName" :suggestions="structure.locations.map((l) => l.name)" />
           </div>
           <div class="field">
             <label for="ae-type">Employment type</label>

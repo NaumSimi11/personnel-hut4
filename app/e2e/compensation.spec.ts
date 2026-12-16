@@ -169,7 +169,7 @@ test('current → propose → no self-approval → colleague approves → histor
   // Propose a change effective at the start of this year.
   await card.getByRole('button', { name: 'Propose change' }).click()
   await card.locator('#comp-amount').fill('66000')
-  await card.locator('#comp-currency').fill('eur')
+  await card.locator('#comp-currency').selectOption('EUR')
   await card.locator('#comp-basis').selectOption('annual')
   await card.locator('#comp-effective').fill('2026-01-01')
   await card.locator('#comp-note').fill('Annual review')

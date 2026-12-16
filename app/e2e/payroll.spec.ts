@@ -95,7 +95,7 @@ test('prepare → lines → no self-approval → colleague-prepared approved →
   await periods.getByRole('button', { name: 'Prepare a period' }).click()
   await periods.locator('#pp-start').fill(START)
   await periods.locator('#pp-end').fill(END)
-  await periods.locator('#pp-currency').fill('eur')
+  await periods.locator('#pp-currency').selectOption('EUR')
   await periods.getByRole('button', { name: 'Prepare' }).click()
   const row = periods.locator('.period-row', { hasText: `${START} → ${END}` })
   await expect(row).toContainText('EUR')

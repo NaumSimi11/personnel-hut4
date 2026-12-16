@@ -147,7 +147,7 @@ test('add with everything → record → edit basics → correct department → 
   await add.locator('#ae-emergency-phone').fill('+389 70 300 400')
   await expect(add.getByTestId('section-pay')).toBeVisible()
   await add.locator('#ae-pay-amount').fill('1234')
-  await add.locator('#ae-pay-currency').fill('EUR')
+  await add.locator('#ae-pay-currency').selectOption('EUR')
   await add.locator('#ae-pay-basis').selectOption('monthly')
   await add.getByRole('button', { name: 'Create employee' }).click()
   await expect(add.getByRole('heading', { name: /Added\. Employment recorded, the onboarding checklist started, the pay proposal awaits a decision/ })).toBeVisible()

@@ -7,6 +7,8 @@ import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { bandFields, parseSalaryBand } from '@/lib/salaryBand'
 import { loadCompanyStructure } from '@/lib/companyStructure'
 import LocationInput from '@/components/locations/LocationInput.vue'
+import CurrencySelect from '@/components/CurrencySelect.vue'
+import { DEFAULT_CURRENCY } from '@/lib/currency'
 
 /**
  * Request a new hire — or revise one that was sent back (plan 042). A new
@@ -45,7 +47,7 @@ const form = ref({
   hiringManagerId: '',
   bandMin: '',
   bandMax: '',
-  bandCurrency: 'EUR',
+  bandCurrency: DEFAULT_CURRENCY,
   departmentId: '',
   locationName: '',
   employmentTypeKey: '',
@@ -301,7 +303,7 @@ onMounted(async () => {
           <div class="band-row">
             <input id="rh-band-min" v-model="form.bandMin" inputmode="decimal" placeholder="From" aria-label="Band from" />
             <input id="rh-band-max" v-model="form.bandMax" inputmode="decimal" placeholder="To" aria-label="Band to" />
-            <input id="rh-band-currency" v-model="form.bandCurrency" maxlength="3" aria-label="Currency" class="currency" />
+            <CurrencySelect id="rh-band-currency" v-model="form.bandCurrency" aria-label="Currency" class="currency" />
           </div>
         </fieldset>
         <div class="field">
@@ -349,7 +351,7 @@ onMounted(async () => {
 .band legend { font-size: 0.85rem; color: var(--muted); padding: 0; }
 .band-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .band-row input { flex: 1 1 120px; min-width: 0; }
-.band-row .currency { flex: 0 0 70px; text-transform: uppercase; }
+.band-row .currency { flex: 0 0 auto; }
 .request-hire {
   border: 0;
   border-radius: 15px;

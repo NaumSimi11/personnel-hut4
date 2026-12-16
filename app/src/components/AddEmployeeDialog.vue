@@ -29,6 +29,7 @@ import {
   withRequestDefaults,
 } from '@/lib/employeeForm'
 import LocationInput from '@/components/locations/LocationInput.vue'
+import CurrencySelect from '@/components/CurrencySelect.vue'
 import PrivateDetailsFields, { type PrivateDetailsForm } from '@/components/PrivateDetailsFields.vue'
 
 /**
@@ -372,7 +373,7 @@ function close(): void {
           </div>
           <div class="field">
             <label for="ae-pay-currency">Currency</label>
-            <input id="ae-pay-currency" v-model="form.payCurrency" maxlength="3" class="currency" />
+            <CurrencySelect id="ae-pay-currency" v-model="form.payCurrency" />
           </div>
           <div class="field">
             <label for="ae-pay-basis">Basis</label>
@@ -423,6 +424,5 @@ h2 { font-size: 19px; margin: 10px 0 10px; }
 .inline-add { display: flex; gap: 6px; margin-top: 6px; }
 .inline-add input { flex: 1; min-width: 0; padding: 8px 10px; font-size: 12px; }
 .small-btn { font-size: 11px; padding: 7px 11px; }
-.currency { text-transform: uppercase; }
 .actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
 </style>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { locationName } from '@/lib/employeeLocations'
+import { DEFAULT_CURRENCY } from '@/lib/currency'
 
 /**
  * The Add employee form (plan 046): one screen, four sections, one call to
@@ -14,7 +15,7 @@ const optionalText = (max: number) => z.string().trim().max(max)
 
 /** Defaults the pickers start on; the database refuses an archived key. */
 export const DEFAULT_EMPLOYMENT_TYPE = 'full_time'
-export const DEFAULT_CURRENCY = 'EUR'
+export { DEFAULT_CURRENCY }
 export const DEFAULT_PAY_BASIS = 'monthly'
 
 /** Who the person is — shared by Add employee and Edit details. */
@@ -60,7 +61,7 @@ export const employeeInput = personBasicsInput
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['payAmount'], message: 'The pay amount must be a number above zero.' })
     }
     if (!/^[A-Za-z]{3}$/.test(f.payCurrency)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['payCurrency'], message: 'Currency must be a three-letter code like EUR or MKD.' })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['payCurrency'], message: 'Choose a currency.' })
     }
     if (!f.payBasisKey) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['payBasisKey'], message: 'Choose how the amount is expressed.' })

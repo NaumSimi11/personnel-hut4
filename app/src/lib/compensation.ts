@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { currencyCode, formatMoney } from '@/lib/currency'
 
 /**
  * Compensation (plan 023): the proposal form, the working-year annualisation
@@ -9,11 +10,7 @@ import { z } from 'zod'
 
 export const proposalInput = z.object({
   amount: z.coerce.number().positive('Enter the amount.'),
-  currency: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{3}$/, 'Currency must be a three-letter code like EUR or MKD.'),
+  currency: currencyCode,
   payBasisKey: z.string().min(1, 'Choose how the amount is expressed.'),
   effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the effective date.'),
   note: z.string().trim().max(500, 'Keep the note under 500 characters.'),
@@ -33,13 +30,9 @@ export function annualise(amount: number, payBasisKey: string): number {
   return Math.round(amount * (ANNUAL_FACTORS[payBasisKey] ?? 1) * 100) / 100
 }
 
-const wholeFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
-const fractionFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
-/** Whole amounts read as "66,000", anything else as "1,234.50". */
+/** Whole amounts read as "66,000 EUR", anything else as "1,234.50 EUR" (lib/currency). */
 export function formatAmount(amount: number, currency: string): string {
-  const text = Number.isInteger(amount) ? wholeFormat.format(amount) : fractionFormat.format(amount)
-  return `${text} ${currency}`
+  return formatMoney(amount, currency)
 }
 
 type RecordLite = { status: string; effective_date: string; end_date: string | null }

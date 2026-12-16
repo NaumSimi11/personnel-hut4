@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFAULT_CURRENCY, currencyCode } from '@/lib/currency'
 
 /**
  * Offers (plan 018b). Terms are explicit fields in offers.terms; status moves
@@ -24,11 +25,7 @@ export type OfferTerms = {
 export const offerTermsInput = z
   .object({
     salary: z.coerce.number().positive('Enter the salary amount.').max(100_000_000, 'That salary looks wrong.'),
-    currency: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z]{3}$/, 'Currency must be a three-letter code like EUR or MKD.'),
+    currency: currencyCode,
     payBasis: z.string().min(1, 'Choose how the salary is expressed.'),
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the start date.'),
     employmentType: z.string().min(1, 'Choose the employment type.'),
@@ -71,7 +68,7 @@ export function termsFromOffer(raw: unknown): OfferTermsForm {
   const str = (key: string) => (typeof record[key] === 'string' ? (record[key] as string) : '')
   return {
     salary: typeof record.salary === 'number' ? String(record.salary) : '',
-    currency: str('currency') || 'EUR',
+    currency: str('currency') || DEFAULT_CURRENCY,
     payBasis: str('pay_basis') || 'annual',
     startDate: str('start_date'),
     employmentType: str('employment_type') || 'full_time',

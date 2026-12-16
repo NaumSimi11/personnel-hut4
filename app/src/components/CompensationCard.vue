@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialogs'
+import CurrencySelect from '@/components/CurrencySelect.vue'
+import { DEFAULT_CURRENCY } from '@/lib/currency'
 import {
   STATUS_LABELS,
   compensationActions,
@@ -67,7 +69,7 @@ const records = ref<Record_[]>([])
 const payBases = ref<{ key: string; label: string }[]>([])
 const names = ref<Record<string, string>>({})
 const proposingFor = ref<string | null>(null)
-const form = ref({ amount: '', currency: '', payBasisKey: 'annual', effectiveDate: '', note: '' })
+const form = ref({ amount: '', currency: DEFAULT_CURRENCY, payBasisKey: 'annual', effectiveDate: '', note: '' })
 
 const basisLabel = (key: string) => payBases.value.find((b) => b.key === key)?.label.toLowerCase() ?? key
 const personName = (id: string | null) => (id ? (names.value[id] ?? 'someone') : '—')
@@ -130,7 +132,7 @@ function startProposal(period: Period): void {
   const now = current(period.id)
   form.value = {
     amount: now ? String(now.amount) : '',
-    currency: now?.currency ?? '',
+    currency: now?.currency ?? DEFAULT_CURRENCY,
     payBasisKey: now?.pay_basis_key ?? 'annual',
     effectiveDate: todayDb(),
     note: '',
@@ -261,7 +263,7 @@ watch(() => props.periods.map((p) => p.id).join(','), load)
           </label>
           <label>
             <span>Currency</span>
-            <input id="comp-currency" v-model="form.currency" maxlength="3" placeholder="EUR" autocapitalize="characters" />
+            <CurrencySelect id="comp-currency" v-model="form.currency" />
           </label>
           <label>
             <span>Pay basis</span>

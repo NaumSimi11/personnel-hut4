@@ -3954,7 +3954,22 @@ begin
   r := public.schedule_departure(v_period, current_date + 40, null, 'Really moving on');
   v_plan2 := (r->>'plan_id')::uuid;
   assert v_plan2 <> v_plan and not (r->>'already_scheduled')::boolean, 'a fresh plan after a cancel';
-  -- After former the way back is a rehire, not a cancel.
+  -- 0145: not started yet (start in five days), so not former yet.
+  begin
+    perform public.complete_departure(v_period);
+    raise exception 'FAIL: marked former before the first day';
+  exception when invalid_parameter_value then null;
+  end;
+end $$;
+-- Once they have started and left, the way back is a rehire, not a cancel.
+reset role;
+update public.employment_periods ep set status = 'active', start_date = current_date - 1
+  from public.people p where p.id = ep.person_id and p.work_email = 'checked@b.test';
+set role authenticated;
+do $$
+declare v_period uuid;
+begin
+  select ep.id into v_period from public.employment_periods ep join public.people p on p.id = ep.person_id where p.work_email = 'checked@b.test';
   perform public.complete_departure(v_period);
   begin
     perform public.cancel_departure(v_period);
@@ -4103,6 +4118,17 @@ begin
   assert (select status from public.handover_sends where event = 'departure_scheduled' and person_id = v_person) = 'cancelled', 'a cancelled departure cancels its sends';
   -- Marked former: the accountant hears (with the end date).
   r := public.schedule_departure(v_period, current_date + 40, current_date + 38, 'Leaving after all');
+end $$;
+-- 0145: only someone who has started becomes former, so they start first.
+reset role;
+update public.employment_periods ep set status = 'active', start_date = current_date - 1
+  from public.people p where p.id = ep.person_id and p.work_email = 'handed@b.test';
+set role authenticated;
+do $$
+declare v_person uuid; v_period uuid; s record;
+begin
+  select ep.person_id, ep.id into v_person, v_period from public.employment_periods ep
+    join public.people p on p.id = ep.person_id where p.work_email = 'handed@b.test';
   perform public.complete_departure(v_period);
   select * into s from public.handover_sends where event = 'marked_former' and person_id = v_person and recipient_label = 'Accountant B';
   assert s.status = 'pending' and (s.fields -> 'start_date' ->> 'value') is not null, 'the accountant hears of the leaver: ' || s.fields::text;

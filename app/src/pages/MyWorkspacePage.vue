@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
-import { departureState } from '@/lib/departure'
+import { isClosedPeriod } from '@/lib/departure'
 import { tenureLabel } from '@/lib/tenure'
 import { todayDb } from '@/lib/compensation'
 import CompensationCard from '@/components/CompensationCard.vue'
@@ -97,8 +97,9 @@ const taskError = ref<string | null>(null)
 const busyId = ref<string | null>(null)
 
 const firstName = computed(() => auth.personName?.split(' ')[0] ?? 'there')
-// A scheduled departure keeps the person current until they are marked former.
-const current = computed(() => employments.value.find((e) => departureState(e) !== 'former') ?? null)
+// A scheduled departure keeps the person current until they are marked former;
+// a hire who did not start is never current.
+const current = computed(() => employments.value.find((e) => !isClosedPeriod(e)) ?? null)
 
 const criticalOpen = computed(() => {
   if (!plan.value) return 0

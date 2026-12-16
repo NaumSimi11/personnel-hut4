@@ -77,7 +77,7 @@ test('add person → directory → profile → end employment', async ({ page })
   await expect(page.getByText('no account — record only')).toBeVisible()
   const empRow = page.locator('.emp-row', { hasText: 'Warehouse Lead · Praedium' })
   await expect(empRow).toBeVisible()
-  await expect(empRow.locator('.badge')).toHaveText('active')
+  await expect(empRow.locator('.badge')).toHaveText('Active')
 
   // Departure is a workflow (plan 016): schedule first, then the explicit
   // act of becoming former. History stays; the row shows both dates.

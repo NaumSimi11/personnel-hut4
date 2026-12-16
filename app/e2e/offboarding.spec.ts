@@ -100,7 +100,7 @@ test('schedule departure → offboarding queue → tasks → mark as former', as
   await page.getByRole('link', { name: 'People & access' }).click()
   await page.locator('tr', { hasText: PERSON_NAME }).getByRole('link', { name: PERSON_NAME }).click()
   const empRow = page.locator('.emp-row', { hasText: 'Logistics Lead · Praedium' })
-  await expect(empRow.locator('.badge').first()).toHaveText('active')
+  await expect(empRow.locator('.badge').first()).toHaveText('Active')
   await empRow.getByRole('button', { name: 'Schedule departure' }).click()
 
   const dialog = page.getByRole('dialog')

@@ -279,8 +279,9 @@ test('sub-status badges → bulk Set status → the timeline → the report tile
   const notRespondingAfter = await readNotResponding(page)
   expect(notRespondingAfter).toBe(notRespondingBefore - 1)
 
-  // Invite to interview sets Interview's first open status, as one stage_change,
-  // then opens the schedule form; cancelled, Cal waits under Interview.
+  // Invite to interview opens the schedule form; cancelled, Cal stays in Screening.
+  // Saved, Cal moves to Interview's first open status as one stage_change, and the
+  // chip says when the interview is booked instead of "To schedule".
   await page.goto(`/hiring/jobs/${jobId}?tab=candidates&stage=screening`)
   await expect(rowOf('Cal').getByTestId('sub-badge')).toHaveText(LABEL.sourced)
   await rowOf('Cal').getByRole('button', { name: 'Invite to interview' }).click()
@@ -288,10 +289,18 @@ test('sub-status badges → bulk Set status → the timeline → the report tile
   await expect(schedule).toBeVisible()
   await schedule.getByRole('button', { name: 'Cancel' }).click()
   await expect(schedule).toBeHidden()
+  await expect(page).toHaveURL(/stage=screening/)
+  await expect(rowOf('Cal').getByTestId('sub-badge')).toHaveText(LABEL.sourced)
+  await rowOf('Cal').getByRole('button', { name: 'Invite to interview' }).click()
+  await expect(schedule).toBeVisible()
+  const soon = new Date(Date.now() + 86_400_000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  await schedule.getByLabel('When').fill(`${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T10:00`)
+  await schedule.getByRole('button', { name: 'Save interview' }).click()
+  await expect(schedule).toBeHidden()
   await expect(page).toHaveURL(/stage=interview/)
   await expect(rowOf('Cal').locator('.badge')).toHaveText('Interview')
-  await expect(rowOf('Cal').getByRole('button', { name: 'Schedule interview' })).toBeVisible()
-  await expect(rowOf('Cal').getByTestId('sub-badge')).toHaveText(LABEL.interviewFirst)
+  await expect(rowOf('Cal').getByTestId('sub-badge')).toHaveText(/^Interview booked /)
   await expect(rowOf('Cal').getByTestId('not-responding-badge')).toHaveCount(0)
   const { data: cal } = await db.from('applications').select('stage_key, sub_status_key, in_play').eq('id', appIds.Cal).single()
   expect(cal).toEqual({ stage_key: 'interview', sub_status_key: 'interview_to_schedule', in_play: true })

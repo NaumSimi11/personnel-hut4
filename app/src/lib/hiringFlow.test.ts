@@ -245,3 +245,13 @@ describe('optional stages', () => {
     expect(optionalStagesEditable(false, 'draft')).toBe(false)
   })
 })
+
+describe('nextAction — a submitted scorecard unlocks the offer (walkthrough, 16 Dec)', () => {
+  const at = { stage_key: 'interview', in_play: true, jobStatus: 'open', offerAccepted: false } as const
+  it('offers Make offer once a scorecard is in, even while the interview is still marked booked', () => {
+    expect(nextAction({ ...at, interviews: [{ status: 'scheduled' }], scorecards: 1 })).toEqual({ kind: 'offer', label: 'Make offer' })
+  })
+  it('without a scorecard or a held interview a booked interview still waits', () => {
+    expect(nextAction({ ...at, interviews: [{ status: 'scheduled' }], scorecards: 0 })).toBeNull()
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { requestFormInput } from './hiringRequestForm'
+import { defaultRequestCompany, noDepartmentsHint, requestFormInput, requestableCompanies } from './hiringRequestForm'
 
 const COMPANY = '10000000-0000-4000-8000-00000000000a'
 const DEPT = 'e0000000-0000-4000-8000-00000000000a'
@@ -42,5 +42,33 @@ describe('requestFormInput (decision D15)', () => {
 
   it('still checks the title and headcount', () => {
     expect(requestFormInput.safeParse({ ...base, headcount: 0 }).success).toBe(false)
+  })
+})
+
+describe('requestableCompanies / defaultRequestCompany / noDepartmentsHint', () => {
+  const holding = { id: 'h', name: 'E2E Holding' }
+  const snowball = { id: 's', name: 'Snowball' }
+  const other = { id: 'o', name: 'Other' }
+  const onlySnowball = (companyId: string, cap: string) => companyId === 's' && cap === 'jobs.request'
+
+  it('lists only companies where the person may request a hire', () => {
+    expect(requestableCompanies([holding, snowball, other], onlySnowball)).toEqual([snowball])
+  })
+
+  it('counts jobs.edit and jobs.approve as well, like the database insert rule', () => {
+    const can = (companyId: string, cap: string) =>
+      (companyId === 'h' && cap === 'jobs.edit') || (companyId === 'o' && cap === 'jobs.approve')
+    expect(requestableCompanies([holding, snowball, other], can)).toEqual([holding, other])
+  })
+
+  it('defaults to the first company where they may request, never one they cannot', () => {
+    expect(defaultRequestCompany([snowball, other])).toBe('s')
+    expect(defaultRequestCompany([])).toBe('')
+  })
+
+  it('names the company when it has no departments', () => {
+    expect(noDepartmentsHint('E2E Holding')).toBe(
+      'E2E Holding has no departments yet — pick another company or ask an admin to add one.',
+    )
   })
 })

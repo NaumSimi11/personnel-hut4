@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { requestFormInput } from '@/lib/hiringRequestForm'
+import { computed, onMounted, ref, watch } from 'vue'
+import { defaultRequestCompany, noDepartmentsHint, requestFormInput, requestableCompanies } from '@/lib/hiringRequestForm'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
@@ -34,7 +34,15 @@ const emit = defineEmits<{ created: [notice: string | null]; revised: [notice: s
 
 const auth = useAuthStore()
 const dialog = ref<HTMLDialogElement | null>(null)
-const companies = ref<{ id: string; name: string }[]>([])
+const allCompanies = ref<{ id: string; name: string }[]>([])
+// Only the companies where this person may request a hire; a request sent
+// back for revision keeps its own company even if it is not among them.
+const companies = computed(() => {
+  const mine = requestableCompanies(allCompanies.value, auth.can)
+  const own = revising.value?.company_id
+  if (!own || mine.some((c) => c.id === own)) return mine
+  return [...mine, ...allCompanies.value.filter((c) => c.id === own)]
+})
 const people = ref<{ id: string; full_name: string }[]>([])
 const form = ref({
   companyId: '',
@@ -56,17 +64,27 @@ const savedLocationId = ref<string | null>(null)
 // 0117 (D15): and its location, from the same company structure.
 const departments = ref<{ id: string; name: string }[]>([])
 const locations = ref<{ id: string; name: string }[]>([])
+// True once the chosen company's structure has loaded, so the hint below
+// does not flash while it is still on its way.
+const structureLoaded = ref(false)
+const departmentsHint = computed(() => {
+  if (!structureLoaded.value || departments.value.length) return null
+  const name = allCompanies.value.find((c) => c.id === form.value.companyId)?.name
+  return name ? noDepartmentsHint(name) : null
+})
 const employmentTypes = ref<{ key: string; label: string }[]>([])
 watch(
   () => form.value.companyId,
   async (id) => {
     departments.value = []
     locations.value = []
+    structureLoaded.value = false
     if (!id) return
     try {
       const structure = await loadCompanyStructure(id)
       departments.value = structure.departments
       locations.value = structure.locations
+      structureLoaded.value = true
     } catch (e) {
       console.error('Departments load failed:', e instanceof Error ? e.message : e)
     }
@@ -87,7 +105,7 @@ function open(): void {
   error.value = null
   revising.value = null
   form.value = {
-    companyId: companies.value[0]?.id ?? '',
+    companyId: defaultRequestCompany(companies.value),
     title: '',
     reason: '',
     headcount: 1,
@@ -250,11 +268,12 @@ watch(() => form.value.companyId, loadManagers)
 
 onMounted(async () => {
   const companiesRes = await supabase.from('companies').select('id, name').is('archived_at', null).order('name')
-  companies.value = companiesRes.data ?? []
+  if (companiesRes.error) console.error('Companies load failed:', companiesRes.error.message)
+  allCompanies.value = companiesRes.data ?? []
   const typesRes = await supabase.from('employment_types').select('key, label').is('archived_at', null).order('sort_order')
   if (typesRes.error) console.error('Employment types load failed:', typesRes.error.message)
   employmentTypes.value = typesRes.data ?? []
-  if (!form.value.companyId && companies.value[0]) form.value.companyId = companies.value[0].id
+  if (!form.value.companyId) form.value.companyId = defaultRequestCompany(companies.value)
   await loadManagers(form.value.companyId)
 })
 </script>
@@ -278,6 +297,7 @@ onMounted(async () => {
         <div class="field">
           <label for="rh-company">Company</label>
           <select id="rh-company" v-model="form.companyId" :disabled="!!revising">
+            <option v-if="!companies.length" value="" disabled>You cannot request hires in any company</option>
             <option v-for="c in companies" :key="c.id" :value="c.id">{{ c.name }}</option>
           </select>
         </div>
@@ -295,6 +315,7 @@ onMounted(async () => {
             <option value="" disabled>Choose a department</option>
             <option v-for="d in departments" :key="d.id" :value="d.id">{{ d.name }}</option>
           </select>
+          <small v-if="departmentsHint" class="hint" data-testid="no-departments-hint">{{ departmentsHint }}</small>
         </div>
         <fieldset class="field band">
           <legend>Salary band (optional)</legend>

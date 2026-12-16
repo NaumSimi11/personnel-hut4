@@ -62,8 +62,9 @@ const props = withDefaults(
   { inPlay: true, candidateName: null, candidateEmail: null },
 )
 // declined: the application closed as Offer declined too (0140), so the page reloads it.
-// state: the live offer (or null) after every load, so the page's Next action and chips follow it.
-const emit = defineEmits<{ accepted: [terms: OfferTerms]; declined: []; state: [offer: LiveOfferState | null] }>()
+// state: the live offer (or null), and whether any offer exists at all (history included),
+// after every load, so the page's Next action and chips follow it.
+const emit = defineEmits<{ accepted: [terms: OfferTerms]; declined: []; state: [offer: LiveOfferState | null, anyOffer: boolean] }>()
 
 const auth = useAuthStore()
 // Where the live offer sits on its chain, so the card shows the whole route
@@ -241,10 +242,10 @@ const waitingOn = computed(() => {
   return step.who ?? `the ${step.label}`
 })
 watch(
-  () => [live.value?.id, live.value?.status, waitingOn.value, loading.value] as const,
+  () => [live.value?.id, live.value?.status, waitingOn.value, loading.value, offers.value.length] as const,
   () => {
     if (loading.value) return
-    emit('state', live.value ? { status: live.value.status, waitingOn: waitingOn.value } : null)
+    emit('state', live.value ? { status: live.value.status, waitingOn: waitingOn.value } : null, offers.value.length > 0)
   },
   { immediate: true },
 )

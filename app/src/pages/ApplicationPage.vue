@@ -235,6 +235,12 @@ const offerCard = ref<InstanceType<typeof ApplicationOfferCard> | null>(null)
 const guidance = computed(() => candidateNextStep(application.value?.stage_key ?? '', application.value?.in_play ?? true))
 // The live offer as the offer card last loaded it (null: none yet).
 const liveOffer = ref<LiveOfferState | null>(null)
+// Any offer row at all, history included: the header's "Offer made" waits for one.
+const anyOffer = ref(false)
+function onOfferState(offer: LiveOfferState | null, any: boolean): void {
+  liveOffer.value = offer
+  anyOffer.value = any
+}
 const candidateFirstName = computed(() => firstNameOf(application.value?.candidate?.full_name))
 // At the Offer stage — or earlier once an offer is drafted — the Next action follows the offer itself.
 const offerInPlay = computed(() => {
@@ -651,7 +657,7 @@ onMounted(() => {
         <div class="head-badges">
           <span class="badge stage-badge" :class="stageBadgeClass(application.stage_key, application.in_play)">{{ stageLabel(application.stage_key) }}</span>
           <span v-if="closure" class="badge sub-badge" data-testid="closure-badge">{{ closure }}</span>
-          <span v-else-if="subStatusLabel && showSubStatus(application.sub_status_key, liveOffer !== null)" class="badge sub-badge" :class="{ red: closedAs }" data-testid="sub-badge">{{ subStatusLabel }}</span>
+          <span v-else-if="subStatusLabel && showSubStatus(application.sub_status_key, anyOffer)" class="badge sub-badge" :class="{ red: closedAs }" data-testid="sub-badge">{{ subStatusLabel }}</span>
           <span v-if="notRespondingNow" class="badge amber" data-testid="not-responding-badge">Not responding</span>
           <span v-if="flags?.former_employee" class="badge amber" data-testid="former-employee-badge">Former employee</span>
           <span v-if="flags?.other_applications" class="badge" data-testid="other-applications-badge">
@@ -823,7 +829,7 @@ onMounted(() => {
             :candidate-name="application.candidate?.full_name ?? null"
             :candidate-email="application.candidate?.email ?? null"
             @declined="load"
-            @state="liveOffer = $event"
+            @state="onOfferState"
           />
           </section>
 

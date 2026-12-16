@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   REQUIRED_FIELDS_HINT,
+  agreedPayLine,
+  withOfferPay,
   emptyForm,
   employeeInput,
   hiddenSectionProblem,
@@ -160,5 +162,41 @@ describe('required fields say what the form checks (walkthrough, 16 Dec)', () =>
     const noPlace = employeeInput.safeParse({ ...base, locationName: '' })
     expect(noPlace.success).toBe(false)
     expect(noPlace.error?.issues[0]?.path).toEqual(['locationName'])
+  })
+})
+
+describe('withOfferPay — the offer\'s agreed pay goes into the hire (walkthrough, 16 Dec)', () => {
+  const pay = { salary: 45000, currency: 'MKD', payBasis: 'monthly', employmentType: 'part_time' }
+  const form = { ...emptyForm('2026-12-16'), employmentTypeKey: 'full_time' }
+
+  it('fills the pay section and the employment type for someone who may propose pay', () => {
+    const next = withOfferPay(form, pay, true)
+    expect(next).toMatchObject({ payAmount: '45000', payCurrency: 'MKD', payBasisKey: 'monthly', employmentTypeKey: 'part_time' })
+    expect(next.payNote).toBe('Agreed in the offer')
+    expect(form.payAmount).toBe('') // a new object; the old one is untouched
+  })
+
+  it('leaves pay empty for someone who cannot set it, so the hire is not refused, but keeps the type', () => {
+    const next = withOfferPay(form, pay, false)
+    expect(next.payAmount).toBe('')
+    expect(next.employmentTypeKey).toBe('part_time')
+    expect(hiddenSectionProblem(next, { personal: false, pay: false })).toBeNull()
+  })
+
+  it('without offer pay, the form stays as it was', () => {
+    expect(withOfferPay(form, undefined, true)).toEqual(form)
+  })
+
+  it('the filled pay reaches create_employee as a proposal', () => {
+    const payload = toPayload({ ...withOfferPay(form, pay, true), fullName: 'Marija' }, { applicationId: 'a1' })
+    expect(payload.pay).toEqual({ amount: '45000', currency: 'MKD', pay_basis_key: 'monthly', note: 'Agreed in the offer' })
+  })
+})
+
+describe('agreedPayLine', () => {
+  it('says who adds the pay when this person cannot', () => {
+    expect(agreedPayLine({ salary: 45000, currency: 'MKD', payBasis: 'monthly', employmentType: 'full_time' }, 'Monthly')).toBe(
+      'The agreed pay (45,000 MKD monthly) will be added by someone who manages pay.',
+    )
   })
 })

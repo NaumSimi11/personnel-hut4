@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerStartDate, offerStatusLabel, offerTermsInput, termsFromOffer } from './offers'
+import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerPayTerms, offerStartDate, offerStatusLabel, offerTermsInput, termsFromOffer } from './offers'
 
 describe('offerTermsInput', () => {
   it('accepts salary, currency, pay basis, start date and employment type', () => {
@@ -190,5 +190,18 @@ describe('offer words without jargon', () => {
     expect(offerStatusLabel('extended')).toBe('sent')
     expect(offerStatusLabel('in_approval')).toBe('in approval')
     expect(OFFER_STAGES.find((s) => s.id === 'extended')?.label).toBe('Sent')
+  })
+})
+
+describe('offerPayTerms — the agreed pay an accepted offer carries into the hire', () => {
+  it('reads salary, currency, pay basis and employment type from stored terms', () => {
+    expect(offerPayTerms({ salary: 45000, currency: 'MKD', pay_basis: 'monthly', employment_type: 'full_time', start_date: '2027-01-04' })).toEqual({
+      salary: 45000, currency: 'MKD', payBasis: 'monthly', employmentType: 'full_time',
+    })
+  })
+  it('gives nothing for terms without a usable salary', () => {
+    expect(offerPayTerms({})).toBeUndefined()
+    expect(offerPayTerms(null)).toBeUndefined()
+    expect(offerPayTerms({ salary: 0, currency: 'MKD' })).toBeUndefined()
   })
 })

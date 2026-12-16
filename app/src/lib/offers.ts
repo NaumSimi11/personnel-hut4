@@ -89,6 +89,18 @@ export function offerStartDate(terms: unknown): string | undefined {
   return typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : undefined
 }
 
+/** The pay an offer agreed, as the hire form takes it. */
+export type OfferPay = { salary: number; currency: string; payBasis: string; employmentType: string }
+
+/** The agreed pay in an offer's stored terms, or nothing when there is no usable salary. */
+export function offerPayTerms(terms: unknown): OfferPay | undefined {
+  if (!terms || typeof terms !== 'object') return undefined
+  const t = terms as Record<string, unknown>
+  if (typeof t.salary !== 'number' || !(t.salary > 0)) return undefined
+  const str = (v: unknown) => (typeof v === 'string' ? v : '')
+  return { salary: t.salary, currency: str(t.currency), payBasis: str(t.pay_basis), employmentType: str(t.employment_type) }
+}
+
 export type OfferAction = { to: string; label: string }
 
 const NEXT_STEP: Readonly<Record<string, string>> = {

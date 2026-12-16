@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
-import { offerStartDate } from '@/lib/offers'
+import { offerPayTerms, offerStartDate, type OfferPay } from '@/lib/offers'
 
 /**
  * The one door for moving an application (plan 075): every move, reject and
@@ -48,12 +48,12 @@ export const HIRE_NEEDS_OFFER =
  * The application's accepted offer, so Confirm hire can go ahead with its
  * agreed start date; null when there is none (or it could not be read).
  */
-export async function acceptedOffer(applicationId: string): Promise<{ startDate?: string } | null> {
+export async function acceptedOffer(applicationId: string): Promise<{ startDate?: string; pay?: OfferPay } | null> {
   const { data, error } = await supabase.from('offers').select('terms').eq('application_id', applicationId).eq('status', 'accepted').limit(1)
   if (error) {
     console.error('Accepted offer check failed:', error.message)
     return null
   }
   const offer = (data ?? [])[0]
-  return offer ? { startDate: offerStartDate(offer.terms) } : null
+  return offer ? { startDate: offerStartDate(offer.terms), pay: offerPayTerms(offer.terms) } : null
 }

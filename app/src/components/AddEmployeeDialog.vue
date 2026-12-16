@@ -19,6 +19,8 @@ import {
   messageFor,
   prefillFromApplication,
   REQUIRED_FIELDS_HINT,
+  agreedPayLine,
+  withOfferPay,
   sectionsFor,
   shouldStartOnboarding,
   successLine,
@@ -64,6 +66,12 @@ const result = ref<{ personId: string; planId: string | null; line: string } | n
 
 const isHire = computed(() => target.value?.applicationId !== undefined)
 const sections = computed(() => sectionsFor(auth, form.value.companyId))
+// Someone who cannot propose pay still learns the offer's pay is not lost.
+const payLeftToOthers = computed(() => {
+  const pay = target.value?.offerPay
+  if (!pay || sections.value.pay) return null
+  return agreedPayLine(pay, payBases.value.find((b) => b.key === pay.payBasis)?.label ?? pay.payBasis)
+})
 const canAddDepartment = computed(() => !!form.value.companyId && auth.can(form.value.companyId, 'employment.edit'))
 
 /** The private fields as their own object, so the shared inputs can bind to them. */
@@ -92,6 +100,8 @@ async function open(t?: ApplicationTarget): Promise<void> {
     const defaults = await loadRequestDefaults(t.applicationId)
     if (defaults) form.value = withRequestDefaults(form.value, defaults)
   }
+  // The accepted offer's pay and type, after the request's: the offer is the newer word.
+  form.value = withOfferPay(form.value, t?.offerPay, sectionsFor(auth, form.value.companyId).pay)
   onboardingTouched.value = false
   error.value = null
   result.value = null
@@ -389,6 +399,7 @@ function close(): void {
         </div>
       </fieldset>
 
+      <p v-if="payLeftToOthers" class="hint" data-testid="pay-left-to-others">{{ payLeftToOthers }}</p>
       <p v-if="error" class="error-note" role="alert">{{ error }}</p>
       <div class="actions">
         <button class="button secondary" type="button" @click="close">Cancel</button>

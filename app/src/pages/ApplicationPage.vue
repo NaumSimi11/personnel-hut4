@@ -24,7 +24,7 @@ import { stageLabel } from '@/lib/dashboard'
 import { deliverNotifications, deliverySentence } from '@/lib/notificationsApi'
 import { candidateNextStep } from '@/lib/hiringJourney'
 import { criteriaFor } from '@/lib/interviews'
-import type { OfferTerms } from '@/lib/offers'
+import { offerPayTerms, type OfferTerms } from '@/lib/offers'
 import { firstNameOf, mayConfirmHire, offerJourneyStep, showSubStatus, type LiveOfferState } from '@/lib/offerJourney'
 import { missingRecordMessage } from '@/lib/missingRecord'
 import StatusDialog, { type OutreachApplication } from '@/components/StatusDialog.vue'
@@ -580,7 +580,7 @@ async function moveTo(stageKey: StageKey): Promise<void> {
 
 function openConfirmHire(): void {
   if (!application.value) return
-  // An accepted offer carries the agreed start date into the hire.
+  // An accepted offer carries the agreed start date and pay into the hire.
   const accepted: OfferTerms | null = offerCard.value?.liveStatus() === 'accepted' ? offerCard.value.liveTerms() : null
   // 0128: no hire without an accepted offer; say so before the form, not after it.
   if (!accepted) {
@@ -595,6 +595,7 @@ function openConfirmHire(): void {
     jobTitle: application.value.job?.title ?? '',
     companyId: application.value.company_id,
     startDate: accepted?.start_date,
+    offerPay: offerPayTerms(accepted),
   })
 }
 

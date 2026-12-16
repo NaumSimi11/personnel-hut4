@@ -244,6 +244,7 @@ async function openConfirmHire(app: CandidateRow): Promise<void> {
     jobTitle: props.job.title,
     companyId: props.job.company_id,
     startDate: offer.startDate, // the agreed start date, as on the application page
+    offerPay: offer.pay, // and the agreed pay
   })
 }
 

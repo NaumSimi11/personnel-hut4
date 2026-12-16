@@ -245,7 +245,7 @@ test('approved request → prepare job → candidate pipeline → confirm hire',
   await expect(offer.locator('.offer-head .badge')).toHaveText('draft')
   await offer.getByRole('button', { name: 'Submit for approval' }).click()
   await offer.getByRole('button', { name: 'Approve' }).click()
-  await offer.getByRole('button', { name: 'Mark as extended' }).click()
+  await offer.getByRole('button', { name: /^Send offer to / }).click()
   await offer.getByRole('button', { name: 'Candidate accepted' }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('accepted')
 

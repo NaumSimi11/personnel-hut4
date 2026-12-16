@@ -121,7 +121,7 @@ function inDays(days: number): string {
 }
 
 /** The one highlighted (primary, non-secondary) button inside `scope` has this name. */
-async function expectOnlyPrimary(scope: Locator, name: string): Promise<void> {
+async function expectOnlyPrimary(scope: Locator, name: string | RegExp): Promise<void> {
   const primary = scope.locator('button.button:not(.secondary)')
   await expect(primary).toHaveCount(1)
   await expect(primary).toHaveText(name)
@@ -286,8 +286,8 @@ test.describe.serial('the whole hiring process', () => {
 
     await page.goto(`/hiring/applications/${applicationId}#candidate-offer`)
     await expect(offer.locator('.offer-head .badge')).toHaveText('approved')
-    await expectOnlyPrimary(offerActions, 'Mark as extended')
-    await offer.getByRole('button', { name: 'Mark as extended' }).click()
+    await expectOnlyPrimary(offerActions, /^Send offer to /)
+    await offer.getByRole('button', { name: /^Send offer to / }).click()
     await expect(offer.locator('.offer-head .badge')).toHaveText('extended')
     await expectOnlyPrimary(offerActions, 'Candidate accepted')
 

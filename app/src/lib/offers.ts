@@ -111,6 +111,7 @@ export function offerActions(
   offer: { status: string; created_by: string | null },
   personId: string | null,
   can: (capability: string) => boolean,
+  candidateFirstName = 'the candidate',
 ): OfferAction[] {
   const review = can('candidates.review')
   const actions: OfferAction[] = []
@@ -130,7 +131,7 @@ export function offerActions(
       }
       break
     case 'approved':
-      if (review) actions.push({ to: 'extended', label: 'Mark as extended' })
+      if (review) actions.push({ to: 'extended', label: `Send offer to ${candidateFirstName}` })
       break
     case 'extended':
       if (review) {
@@ -149,8 +150,9 @@ export function offerActions(
   return actions
 }
 
+/** An offer's status in plain words — "sent", not "extended". */
 export function offerStatusLabel(status: string): string {
-  return status.replace('_', ' ')
+  return status === 'extended' ? 'sent' : status.replace('_', ' ')
 }
 
 /**
@@ -169,7 +171,7 @@ export const OFFER_STAGES: readonly { id: OfferStageId; number: string; label: s
   { id: 'draft', number: '01', label: 'Drafted' },
   { id: 'in_approval', number: '02', label: 'In approval' },
   { id: 'approved', number: '03', label: 'Approved' },
-  { id: 'extended', number: '04', label: 'Extended' },
+  { id: 'extended', number: '04', label: 'Sent' },
   { id: 'accepted', number: '05', label: 'Accepted' },
 ]
 

@@ -239,7 +239,7 @@ test('interview → blind scorecards → offer approved by someone else → acce
   await expect(offer.locator('.offer-head .badge')).toHaveText('in approval')
   await offer.getByRole('button', { name: 'Approve' }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('approved')
-  await offer.getByRole('button', { name: 'Mark as extended' }).click()
+  await offer.getByRole('button', { name: /^Send offer to / }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('extended')
   await offer.getByRole('button', { name: 'Candidate accepted' }).click()
   await expect(offer.locator('.offer-head .badge')).toHaveText('accepted')

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { SubStatusRow } from './hiringLabels'
 import {
   JOB_TABS,
+  draftJobStep,
   jobBackWaiting,
+  jobStateBadge,
   legacyTab,
   liveChannelOnReadyJob,
   makeReadyOffered,
@@ -12,6 +14,7 @@ import {
   optionalStagesEditable,
   readyAfterDescriptionSave,
   setupProgress,
+  reopenedRequestNotice,
   stageStatusOptions,
 } from './hiringFlow'
 
@@ -72,9 +75,17 @@ describe('nextAction on a ready job', () => {
   })
 })
 
+describe('nextAction on a draft job (HR, 16 Dec)', () => {
+  it('offers the same steps as on an open job: working a candidate never waits on the job being published', () => {
+    expect(nextAction({ ...base, jobStatus: 'draft', stage_key: 'screening' })).toEqual({ kind: 'invite', label: 'Invite to interview' })
+    expect(nextAction({ ...base, jobStatus: 'draft', stage_key: 'interview' })).toEqual({ kind: 'schedule', label: 'Schedule interview' })
+    expect(nextAction({ ...base, jobStatus: 'draft', stage_key: 'offer', offerAccepted: true })).toEqual({ kind: 'confirm', label: 'Confirm hire' })
+  })
+})
+
 describe('nextAction on a job not workable', () => {
   it('is null for every stage', () => {
-    for (const jobStatus of ['on_hold', 'closed', 'filled', 'draft'])
+    for (const jobStatus of ['on_hold', 'closed', 'filled'])
       for (const stage_key of ['screening', 'interview', 'offer', 'hired'])
         expect(nextAction({ ...base, jobStatus, stage_key, offerAccepted: true, interviews: [{ status: 'completed' }] })).toBeNull()
   })
@@ -253,5 +264,50 @@ describe('nextAction — a submitted scorecard unlocks the offer (walkthrough, 1
   })
   it('without a scorecard or a held interview a booked interview still waits', () => {
     expect(nextAction({ ...at, interviews: [{ status: 'scheduled' }], scorecards: 0 })).toBeNull()
+  })
+})
+
+describe('draftJobStep', () => {
+  it('is nothing for a job past draft', () => {
+    for (const status of ['ready', 'open', 'on_hold', 'closed', 'filled'])
+      expect(draftJobStep({ status, description: 'Own the schedule.' })).toBeNull()
+  })
+  it('offers Make the job Ready for a described draft', () => {
+    expect(draftJobStep({ status: 'draft', description: 'Own the schedule.' })).toEqual({
+      canMakeReady: true,
+      line: 'The description is written. Make the job Ready, then publish a listing in Setup to open it.',
+    })
+  })
+  it('says what is missing for a draft with no description, instead of hiding the step', () => {
+    for (const description of [null, '', '  \n '])
+      expect(draftJobStep({ status: 'draft', description })).toEqual({
+        canMakeReady: false,
+        line: 'Write the description in Setup, step 2 — then the job can be made Ready.',
+      })
+  })
+})
+
+describe('jobStateBadge', () => {
+  it('says in plain words why the job is not live', () => {
+    expect(jobStateBadge('draft')).toBe('Job not published yet')
+    expect(jobStateBadge('ready')).toBe('Job not published yet')
+    expect(jobStateBadge('on_hold')).toBe('Job on hold')
+    expect(jobStateBadge('closed')).toBe('Job closed')
+    expect(jobStateBadge('filled')).toBe('Job filled')
+  })
+  it('is nothing for an open job', () => {
+    expect(jobStateBadge('open')).toBeNull()
+  })
+})
+
+describe('reopenedRequestNotice', () => {
+  it('names the state the job is in and the next step', () => {
+    expect(reopenedRequestNotice('open')).toBe('Request reopened. Its job is open again, with its candidates.')
+    expect(reopenedRequestNotice('ready')).toBe('Request reopened. Its job is Ready: publish a listing in Setup to open it.')
+    expect(reopenedRequestNotice('draft')).toBe('Request reopened. Its job is a draft: open it and make it Ready.')
+    expect(reopenedRequestNotice('closed')).toBe('Request reopened. Its job stays closed (it was closed for another reason): open it and reopen it there.')
+  })
+  it('says only that the request is back when it has no job', () => {
+    expect(reopenedRequestNotice(null)).toBe('Request reopened. Prepare its job next.')
   })
 })

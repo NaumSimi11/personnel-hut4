@@ -168,7 +168,8 @@ describe('offerLink', () => {
     expect(offerLink(row([o('draft')]), 'open', { review: false, approve: false })).toEqual({ primary: false })
   })
   it('is secondary on a job that is not ready or open, or a row out of play', () => {
-    for (const s of ['draft', 'on_hold', 'closed', 'filled']) expect(offerLink(row([o('draft')]), s, approver)).toEqual({ primary: false })
+    for (const s of ['on_hold', 'closed', 'filled']) expect(offerLink(row([o('draft')]), s, approver)).toEqual({ primary: false })
+    expect(offerLink(row([o('draft')]), 'draft', reviewer)).toEqual({ primary: true })
     expect(offerLink(row([o('draft')], { in_play: false }), 'open', approver)).toEqual({ primary: false })
   })
   it('is gone once the offer is accepted (Confirm hire is the step) and outside the Offer stage', () => {

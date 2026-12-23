@@ -41,17 +41,21 @@ export function legacyTab(raw: string | undefined): JobTabId {
 
 export type NextAction = { kind: 'invite' | 'schedule' | 'offer' | 'confirm'; label: string } | null
 
-/** Job statuses candidates can be moved on: Ready already counts as live (outreach.ts LIVE_JOB_STATUSES). */
-const WORKABLE_JOB_STATUSES: ReadonlySet<string> = new Set(['ready', 'open'])
+/**
+ * Job statuses candidates can be moved on. A draft counts too: working a
+ * candidate depends on the application being open, never on the job being
+ * published yet (HR, 16 Dec; 0149).
+ */
+const WORKABLE_JOB_STATUSES: ReadonlySet<string> = new Set(['draft', 'ready', 'open'])
 
-/** Whether candidates on a job in this status can be moved on (Ready or Open). */
+/** Whether candidates on a job in this status can be moved on (Draft, Ready or Open). */
 export function jobIsWorkable(jobStatus: string): boolean {
   return WORKABLE_JOB_STATUSES.has(jobStatus)
 }
 
 /**
  * The single next step for a candidate, or null when there is none to take:
- * the job is not ready or open, the application is out of play, an interview is booked
+ * the job is on hold, closed or filled, the application is out of play, an interview is booked
  * but not yet held (and nobody has sent a scorecard), or the offer is not yet accepted.
  * A submitted scorecard is enough for Make offer — nobody has to find "Mark completed"
  * first (walkthrough, 16 Dec).
@@ -177,6 +181,44 @@ export function readyAfterDescriptionSave(status: string, description: string): 
  */
 export function makeReadyOffered(job: { status: string; description: string | null }): boolean {
   return readyAfterDescriptionSave(job.status, job.description ?? '')
+}
+
+/**
+ * A draft job's one next step, for whoever may edit it: "Make the job Ready"
+ * once the description is written; until then the line says what is missing
+ * instead of the step being hidden. Null for a job past draft.
+ */
+export function draftJobStep(job: { status: string; description: string | null }): { canMakeReady: boolean; line: string } | null {
+  if (job.status !== 'draft') return null
+  return makeReadyOffered(job)
+    ? { canMakeReady: true, line: 'The description is written. Make the job Ready, then publish a listing in Setup to open it.' }
+    : { canMakeReady: false, line: 'Write the description in Setup, step 2 — then the job can be made Ready.' }
+}
+
+const JOB_STATE_BADGE: Readonly<Record<string, string>> = {
+  draft: 'Job not published yet',
+  ready: 'Job not published yet',
+  on_hold: 'Job on hold',
+  closed: 'Job closed',
+  filled: 'Job filled',
+}
+
+/** The small badge on a candidate's application row when its job is not live; null for an open job. */
+export function jobStateBadge(status: string): string | null {
+  return status === 'open' ? null : (JOB_STATE_BADGE[status] ?? `Job ${status.replace('_', ' ')}`)
+}
+
+const REOPENED_JOB_LINE: Readonly<Record<string, string>> = {
+  open: 'Its job is open again, with its candidates.',
+  ready: 'Its job is Ready: publish a listing in Setup to open it.',
+  draft: 'Its job is a draft: open it and make it Ready.',
+  closed: 'Its job stays closed (it was closed for another reason): open it and reopen it there.',
+}
+
+/** What the Hiring requests page says after a reopen: the job's state now, and the next step. */
+export function reopenedRequestNotice(jobStatus: string | null): string {
+  if (!jobStatus) return 'Request reopened. Prepare its job next.'
+  return `Request reopened. ${REOPENED_JOB_LINE[jobStatus] ?? `Its job is ${jobStatus.replace('_', ' ')}.`}`
 }
 
 /**

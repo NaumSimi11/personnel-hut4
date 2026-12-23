@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reopenedRequestNotice } from '@/lib/hiringFlow'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
@@ -359,9 +360,11 @@ async function reopenIt(row: HiringRequestRow): Promise<void> {
     confirmLabel: 'Reopen',
   })
   if (!ok) return
-  await runLifecycle(row, () => reopenRequest(row.id), (data) =>
-    Number(data.jobs_reopened ?? 0) ? 'Request reopened; its job opening is back.' : 'Request reopened.',
-  )
+  await runLifecycle(row, () => reopenRequest(row.id), () => 'Request reopened.')
+  // After the reload: say what state its job is in now, and what to do next.
+  if (actionError.value) return
+  const fresh = requests.value.find((r) => r.id === row.id)
+  if (fresh) notice.value = reopenedRequestNotice(jobFor(fresh)?.status ?? null)
 }
 
 async function runLifecycle(

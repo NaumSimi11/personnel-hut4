@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useDialogStore } from '@/stores/dialogs'
 import { friendlyRecruitmentError } from '@/lib/jobWorkspace'
 import {
+  groupOfferTemplates,
   offerActions,
   offerNextStep,
   offerStatusLabel,
@@ -162,6 +163,8 @@ async function loadOfferTemplates(): Promise<void> {
   if (err) console.error('Offer templates load failed:', err.message)
   offerTemplates.value = data ?? []
 }
+const templateGroups = computed(() => groupOfferTemplates(offerTemplates.value, props.companyId))
+const canManageTemplates = computed(() => auth.isAdmin || auth.can(props.companyId, 'access.manage'))
 function applyTemplate(id: string): void {
   const t = offerTemplates.value.find((x) => x.id === id)
   if (!t) return
@@ -322,6 +325,13 @@ async function advance(o: Offer, to: string): Promise<void> {
     })
     if (!answer) return
     reason = answer.reason
+  } else if (to === 'accepted' && o.status === 'approved') {
+    const ok = await dialogs.confirmAction({
+      title: `${firstName.value || 'The candidate'} already agreed to this offer?`,
+      hint: 'The offer is recorded as accepted without being sent, so no email goes to the candidate. Use this when they agreed in person or by phone.',
+      confirmLabel: 'Record as accepted',
+    })
+    if (!ok) return
   } else if (to === 'withdrawn') {
     const answer = await dialogs.askReason({
       title: 'Why is the offer being withdrawn?',
@@ -424,8 +434,18 @@ defineExpose({
         <label for="offer-template">Start from a template</label>
         <select id="offer-template" :value="''" @change="applyTemplate(($event.target as HTMLSelectElement).value)">
           <option value="">Pick a template…</option>
-          <option v-for="t in offerTemplates" :key="t.id" :value="t.id">{{ t.name }}</option>
+          <optgroup v-if="templateGroups.company.length" label="This company">
+            <option v-for="t in templateGroups.company" :key="t.id" :value="t.id">{{ t.name }}</option>
+          </optgroup>
+          <optgroup v-if="templateGroups.shared.length" label="All companies">
+            <option v-for="t in templateGroups.shared" :key="t.id" :value="t.id">{{ t.name }}</option>
+          </optgroup>
         </select>
+        <small v-if="!templateGroups.company.length" data-testid="offer-template-hint">
+          This company has no template of its own yet.
+          <RouterLink v-if="canManageTemplates" :to="{ name: 'hiring', query: { tab: 'settings', company: companyId } }">Add one under Hiring → Settings</RouterLink>
+          <template v-else>An admin adds one under Hiring → Settings.</template>
+        </small>
       </div>
       <div class="field">
         <label for="offer-bonus">Bonus (shown to the candidate)</label>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -20,6 +21,7 @@ import {
  * who manage that company's access). Reason codes are holding-wide.
  */
 const auth = useAuthStore()
+const route = useRoute()
 const companies = ref<{ id: string; name: string }[]>([])
 const scope = ref('') // '' = all companies
 const error = ref<string | null>(null)
@@ -187,7 +189,9 @@ watch(emailKind, () => void loadTemplate())
 onMounted(async () => {
   const { data } = await supabase.from('companies').select('id, name').is('archived_at', null).order('name')
   companies.value = (data ?? []).filter((c) => auth.isAdmin || auth.can(c.id, 'access.manage'))
-  scope.value = scopes.value[0]?.id ?? ''
+  // A link from an offer opens on that offer's company (?company=…).
+  const asked = typeof route.query.company === 'string' ? route.query.company : ''
+  scope.value = scopes.value.some((s) => s.id === asked) ? asked : (scopes.value[0]?.id ?? '')
   await Promise.all([loadSettings(), loadTemplate(), loadLists()])
 })
 </script>

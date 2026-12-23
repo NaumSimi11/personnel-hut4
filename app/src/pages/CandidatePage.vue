@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { jobStateBadge } from '@/lib/hiringFlow'
 import { linkedinHref } from '@/lib/linkedin'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -588,8 +589,8 @@ onMounted(load)
                 <span v-if="closureLine(a.closed_at, a.closed_reason)" class="badge" :data-testid="`candidate-closure-${a.id}`">
                   {{ closureLine(a.closed_at, a.closed_reason) }}
                 </span>
-                <span v-if="a.job && a.job.status !== 'open'" class="badge" :data-testid="`candidate-job-status-${a.id}`">
-                  job {{ a.job.status.replace('_', ' ') }}
+                <span v-if="a.job && jobStateBadge(a.job.status)" class="badge" :data-testid="`candidate-job-status-${a.id}`">
+                  {{ jobStateBadge(a.job.status) }}
                 </span>
                 <router-link v-if="a.job" class="button secondary small-btn" :to="{ name: 'job', params: { jobId: a.job.id }, query: { tab: 'applications' } }">Open job</router-link>
                 <button

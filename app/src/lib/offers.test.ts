@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerPayTerms, offerStartDate, offerStatusLabel, offerTermsInput, termsFromOffer } from './offers'
+import { OFFER_STAGES, offerActions, offerNextStep, offerStage, offerPayTerms, offerStartDate, offerStatusLabel, offerTermsInput, termsFromOffer, groupOfferTemplates } from './offers'
 
 describe('offerTermsInput', () => {
   it('accepts salary, currency, pay basis, start date and employment type', () => {
@@ -88,6 +88,7 @@ describe('offerActions', () => {
   it('walks approved → extended → accepted / declined; once extended only the candidate\'s answer is left', () => {
     expect(offerActions({ status: 'approved', created_by: me }, me, can(['candidates.review']), 'Marija')).toEqual([
       { to: 'extended', label: 'Send offer to Marija' },
+      { to: 'accepted', label: 'Marija already agreed' },
       { to: 'withdrawn', label: 'Withdraw offer' },
     ])
     expect(offerActions({ status: 'extended', created_by: me }, me, can(['candidates.review']))).toEqual([
@@ -95,6 +96,13 @@ describe('offerActions', () => {
       { to: 'declined', label: 'Candidate declined' },
     ])
     expect(offerActions({ status: 'accepted', created_by: me }, me, can(['candidates.review']))).toEqual([])
+  })
+
+  it('records an offer agreed in person straight from approved, only for a reviewer', () => {
+    expect(offerActions({ status: 'approved', created_by: me }, me, can(['candidates.review'])).map((a) => a.label)).toContain(
+      'The candidate already agreed',
+    )
+    expect(offerActions({ status: 'approved', created_by: me }, me, can([]))).toEqual([])
   })
 })
 
@@ -203,5 +211,21 @@ describe('offerPayTerms — the agreed pay an accepted offer carries into the hi
     expect(offerPayTerms({})).toBeUndefined()
     expect(offerPayTerms(null)).toBeUndefined()
     expect(offerPayTerms({ salary: 0, currency: 'MKD' })).toBeUndefined()
+  })
+})
+
+describe('groupOfferTemplates', () => {
+  it("puts the company's own templates first and keeps the shared ones apart, each by name", () => {
+    const t = (id: string, name: string, company_id: string | null) => ({ id, name, company_id })
+    const groups = groupOfferTemplates(
+      [t('1', 'Standard', null), t('2', 'Memo', 'hut4'), t('3', 'Other co', 'synami'), t('4', 'Contractor', 'hut4')],
+      'hut4',
+    )
+    expect(groups.company.map((x) => x.name)).toEqual(['Contractor', 'Memo'])
+    expect(groups.shared.map((x) => x.name)).toEqual(['Standard'])
+  })
+
+  it('has no company group when the company has none of its own', () => {
+    expect(groupOfferTemplates([{ id: '1', name: 'Standard', company_id: null }], 'hut4').company).toEqual([])
   })
 })

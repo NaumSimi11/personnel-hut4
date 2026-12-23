@@ -140,7 +140,11 @@ export function offerActions(
       }
       break
     case 'approved':
-      if (review) actions.push({ to: 'extended', label: `Send offer to ${candidateFirstName}` })
+      // 0151: an offer agreed in person or by phone is recorded without sending it.
+      if (review) {
+        const who = candidateFirstName.charAt(0).toUpperCase() + candidateFirstName.slice(1)
+        actions.push({ to: 'extended', label: `Send offer to ${candidateFirstName}` }, { to: 'accepted', label: `${who} already agreed` })
+      }
       break
     case 'extended':
       if (review) {
@@ -188,4 +192,19 @@ export const OFFER_STAGES: readonly { id: OfferStageId; number: string; label: s
 export function offerStage(status: string): OfferStageId | null {
   const stage = OFFER_STAGES.find((s) => s.id === status)
   return stage ? stage.id : null
+}
+
+/**
+ * Offer templates for one company's offer: its own first (HR's memo, contractor
+ * terms…), then the ones every company shares. Each group by name.
+ */
+export function groupOfferTemplates<T extends { name: string; company_id: string | null }>(
+  templates: readonly T[],
+  companyId: string,
+): { company: T[]; shared: T[] } {
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name)
+  return {
+    company: templates.filter((t) => t.company_id === companyId).sort(byName),
+    shared: templates.filter((t) => t.company_id === null).sort(byName),
+  }
 }

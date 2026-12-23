@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { env } from './env.js'
 import { identityFromToken, serviceDb } from './supabaseAdmin.js'
 import { renderHandoverEmail, type HandoverField } from './handoverEmails.js'
+import { splitEmailList } from '../../shared/emailList.js'
 
 /**
  * POST /api/handover/deliver — sends the pending handover emails (plan
@@ -54,7 +55,8 @@ export async function deliverPendingHandover(): Promise<{ sent: number; failed: 
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': `handover-${s.id}-${s.attempts}` },
-        body: JSON.stringify({ from, to: [s.to_email], subject: message.subject, html: message.html }),
+        // The IT inbox is a list since 16 Dec: everyone on it gets the handover.
+        body: JSON.stringify({ from, to: splitEmailList(s.to_email), subject: message.subject, html: message.html }),
         signal: AbortSignal.timeout(10_000),
       })
       if (!response.ok) throw new Error(`Resend responded ${response.status}`)

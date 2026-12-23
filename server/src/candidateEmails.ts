@@ -1,5 +1,6 @@
 import { env } from './env.js'
 import { serviceDb } from './supabaseAdmin.js'
+import { splitEmailList } from '../../shared/emailList.js'
 
 /**
  * Emails to candidates (0102): the database queues them, this renders and
@@ -198,7 +199,8 @@ export async function deliverCandidateEmails(): Promise<{ sent: number; failed: 
         body: JSON.stringify({
           from,
           to: [row.email_to],
-          ...(row.reply_to ? { reply_to: row.reply_to } : {}),
+          // The HR inbox is a list since 16 Dec: a reply reaches every address on it.
+          ...(splitEmailList(row.reply_to).length ? { reply_to: splitEmailList(row.reply_to) } : {}),
           subject: mail.subject,
           html: mail.html,
         }),

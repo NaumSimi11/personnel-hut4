@@ -2915,7 +2915,7 @@ set app.test_uid = '';
 update public.companies set hr_notification_email = 'hr@a.test' where id = '10000000-0000-0000-0000-00000000000a';
 update public.people set work_email = 'pia@a.test' where id = '20000000-0000-0000-0000-000000000021';
 delete from public.notifications;  -- earlier blocks fired the triggers; start counting here
--- Pia files a request → Alex (leave.approve in A) is told, to the HR inbox.
+-- Pia files a request → Alex (leave.approve in A) is told, at his address and the HR inbox (0150: added, not swapped).
 set app.test_uid = '00000000-0000-0000-0000-000000000021';
 set role authenticated;
 do $$
@@ -2932,7 +2932,7 @@ declare n record;
 begin
   select * into n from public.notifications where kind = 'leave.requested' and person_id = '20000000-0000-0000-0000-000000000001';
   assert n.title = 'Leave request from Pia Planner', 'approver notified: ' || coalesce(n.title, 'none');
-  assert n.email_to = 'hr@a.test' and n.email_status = 'pending', 'HR inbox, queued: ' || coalesce(n.email_to, 'none');
+  assert n.email_to = 'alex@a.test, hr@a.test' and n.email_status = 'pending', 'own address and the HR inbox (0150), queued: ' || coalesce(n.email_to, 'none');
   assert n.link = '/leave?tab=requests&request=' || n.entity_id and n.body like 'Annual leave · 08 Nov → 09 Nov 2027 · 2 working days — "Long weekend"', 'body: ' || n.body;
   assert (select count(*) from public.notifications where dedupe_key like 'leave.requested:' || current_setting('app.smoke_req') || ':%') = 1, 'one row per event and recipient';
   -- A second approver gets their own row for the same event.
@@ -4081,7 +4081,7 @@ begin
     'exactly the accountant''s fields: ' || s.fields::text;
   assert (s.fields -> 'national_id' ->> 'value') = '0101990450088', 'the value itself';
   select * into s from public.handover_sends where plan_id = v_plan and recipient_label = 'IT B';
-  assert s.status = 'pending' and s.to_email = 'it@b.test', 'IT goes to the company IT address: ' || s.to_email;
+  assert s.status = 'pending' and s.to_email = 'bea@b.test, it@b.test', 'IT goes to the IT owner and the company IT address (0150): ' || s.to_email;
   assert not (s.fields ? 'national_id'), 'IT never gets the national ID';
   assert s.stripped = '{}', 'nothing was configured that IT may not have';
   select * into s from public.handover_sends where plan_id = v_plan and recipient_label = 'Manager B';
@@ -4175,7 +4175,7 @@ declare n record;
 begin
   select * into n from public.notifications where kind = 'it.requested' order by created_at desc limit 1;
   assert n.person_id = '20000000-0000-0000-0000-000000000005', 'the IT owner is told';
-  assert n.email_to = 'it@b.test', 'at the company IT address: ' || coalesce(n.email_to, 'null');
+  assert n.email_to = 'bea@b.test, it@b.test', 'at the IT owner and the company IT address (0150): ' || coalesce(n.email_to, 'null');
   assert n.title like 'IT request for Nora Newhire: Second monitor', 'the title: ' || n.title;
 end $$;
 
@@ -8625,14 +8625,15 @@ create temp table setup_0093_inboxes as
   select id, it_notification_email, hr_notification_email from public.companies
    where id in ('10000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000b');
 delete from public.workflow_owners where company_id in ('10000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000b')
-   and role_key in ('it_owner', 'general_admin');
+   and role_key in ('it_owner', 'general_admin', 'hr_owner', 'marketing_reviewer');
 update public.companies set it_notification_email = null, hr_notification_email = null
  where id in ('10000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000b');
 insert into public.people (id, full_name, work_email, archived_at) values
   ('20000000-0000-0000-0000-000000000931', 'Owner Long Gone', 'gone@a.test', now());
 insert into public.workflow_owners (company_id, role_key, person_id) values
   ('10000000-0000-0000-0000-00000000000a', 'it_owner', '20000000-0000-0000-0000-000000000001'),
-  ('10000000-0000-0000-0000-00000000000a', 'general_admin', '20000000-0000-0000-0000-000000000931')
+  ('10000000-0000-0000-0000-00000000000a', 'general_admin', '20000000-0000-0000-0000-000000000931'),
+  ('10000000-0000-0000-0000-00000000000a', 'hr_owner', '20000000-0000-0000-0000-000000000001')
 on conflict (company_id, role_key) do update set person_id = excluded.person_id;
 update public.companies set it_notification_email = 'it@a.test' where id = '10000000-0000-0000-0000-00000000000a';
 
@@ -8646,8 +8647,9 @@ begin
   select g into a from jsonb_array_elements(r->'companies') g where g->>'company_id' = '10000000-0000-0000-0000-00000000000a';
   select g into b from jsonb_array_elements(r->'companies') g where g->>'company_id' = '10000000-0000-0000-0000-00000000000b';
   assert a->'missing_roles' = '["general_admin"]'::jsonb, 'A has its IT owner; its General Administrator is archived, so missing: ' || coalesce(a::text, 'none');
-  assert a->'missing_inboxes' = '["hr"]'::jsonb, 'A has an IT inbox, not an HR one';
-  assert b->'missing_roles' = '["it_owner", "general_admin"]'::jsonb and b->'missing_inboxes' = '["it", "hr"]'::jsonb,
+  -- 0150: an inbox is named only where nobody gets those emails. A: IT inbox; HR owner, no HR inbox; no Marketing at all.
+  assert a->'missing_inboxes' = '["marketing"]'::jsonb, 'A lacks only a way to reach Marketing: ' || coalesce(a::text, 'none');
+  assert b->'missing_roles' = '["it_owner", "general_admin"]'::jsonb and b->'missing_inboxes' = '["it", "hr", "marketing"]'::jsonb,
     'B lacks everything: ' || coalesce(b::text, 'none');
 end $$;
 reset role;
@@ -8693,8 +8695,8 @@ begin
 end $$;
 
 delete from public.workflow_owners where company_id in ('10000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000b')
-   and role_key in ('it_owner', 'general_admin');
-insert into public.workflow_owners select * from setup_0093_owners where role_key in ('it_owner', 'general_admin')
+   and role_key in ('it_owner', 'general_admin', 'hr_owner', 'marketing_reviewer');
+insert into public.workflow_owners select * from setup_0093_owners where role_key in ('it_owner', 'general_admin', 'hr_owner', 'marketing_reviewer')
 on conflict (company_id, role_key) do nothing;
 update public.companies c set it_notification_email = i.it_notification_email, hr_notification_email = i.hr_notification_email
   from setup_0093_inboxes i where i.id = c.id;

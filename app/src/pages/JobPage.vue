@@ -26,7 +26,7 @@ import {
   type ChannelLite,
   type JobDetail,
 } from '@/lib/jobWorkspace'
-import { JOB_TABS, jobBackWaiting, legacyTab, liveChannelOnReadyJob, manualJobStatusOptions, type JobBackTarget, type JobTabId } from '@/lib/hiringFlow'
+import { JOB_TABS, draftJobStep, jobBackWaiting, legacyTab, liveChannelOnReadyJob, manualJobStatusOptions, type JobBackTarget, type JobTabId } from '@/lib/hiringFlow'
 import { JOB_STATUS_LABEL } from '@/lib/hiringTabs'
 import { jobPageDelete } from '@/lib/hiringDelete'
 import { FILE_BUCKET } from '@/lib/applicationFiles'
@@ -142,6 +142,8 @@ const backDialog = ref<InstanceType<typeof JobBackDialog> | null>(null)
 const statusOptions = computed(() =>
   job.value ? manualJobStatusOptions(job.value.status).filter((o) => !o.needsApproval || !pendingBack.value) : [],
 )
+// A draft's one next step (HR, 16 Dec): Make the job Ready, or what is missing first.
+const draftStep = computed(() => (job.value ? draftJobStep(job.value) : null))
 const statusLabel = computed(() => (job.value ? (JOB_STATUS_LABEL[job.value.status] ?? job.value.status) : ''))
 const questionCount = computed(() => (job.value ? salvageQuestions(job.value.screening_questions).questions.length : 0))
 const statusChoice = ref('')
@@ -483,7 +485,7 @@ onMounted(async () => {
         <div>
           <div class="eyebrow">Next action</div>
           <h2>{{ appError ? 'Candidate status unavailable' : actionQueue.length ? 'Keep candidates moving' : hiredCount ? 'Continue the hiring handoff' : job.status === 'draft' ? 'Prepare this role' : 'Find your next colleague' }}</h2>
-          <p>{{ appError ? 'Reload the page to check candidate progress.' : actionQueue.length ? `${actionQueue.length} active candidates. Review due actions and assign an owner to each candidate.` : hiredCount ? 'Open a hired candidate to continue to their employee record and onboarding.' : job.status === 'draft' ? 'Write the description in Setup — the job becomes Ready when it\'s saved.' : 'Publish a channel under Setup, or add candidates directly under Candidates.' }}</p>
+          <p>{{ appError ? 'Reload the page to check candidate progress.' : actionQueue.length ? `${actionQueue.length} active candidates. Review due actions and assign an owner to each candidate.` : hiredCount ? 'Open a hired candidate to continue to their employee record and onboarding.' : draftStep ? draftStep.line : 'Publish a channel under Setup, or add candidates directly under Candidates.' }}</p>
           <p v-if="liveChannelNote" data-testid="live-channel-note">{{ liveChannelNote }}</p>
           <p v-if="['on_hold', 'closed', 'filled'].includes(job.status)">This role is {{ job.status.replace('_', ' ') }}. Review its status before starting new recruitment activity.</p>
           <small>Hiring manager: {{ job.hiring_manager?.full_name ?? 'Not assigned (set it in Setup)' }}<template v-if="job.request?.target_start_date"> &middot; Target start: {{ job.request.target_start_date }}</template></small>
@@ -540,6 +542,16 @@ onMounted(async () => {
               <p>The job opens when its first listing goes live and fills itself with the last hire; it can pause or close without losing candidates.</p>
             </div>
             <div v-if="canEdit" class="row-actions">
+              <button
+                v-if="draftStep"
+                class="button small-btn"
+                type="button"
+                :disabled="statusBusy || !draftStep.canMakeReady"
+                data-testid="job-make-ready"
+                @click="setStatus('ready')"
+              >
+                {{ statusBusy ? 'Saving…' : 'Make the job Ready' }}
+              </button>
               <template v-if="statusOptions.length">
                 <select v-model="statusChoice" class="status-picker" :disabled="statusBusy" aria-label="Change status" data-testid="job-status-picker">
                   <option value="">Change status…</option>
@@ -580,6 +592,7 @@ onMounted(async () => {
               @click="withdrawBack"
             >Withdraw</button>
           </p>
+          <p v-if="draftStep" class="draft-step" data-testid="job-draft-step">{{ draftStep.line }}</p>
           <p v-if="statusError" class="error-note" role="alert" style="margin: 16px 24px">{{ statusError }}</p>
           <div v-if="job.status === 'filled'" class="filled-note" data-testid="job-filled-note">
             <span>{{ filledNote(activeCount) }}</span>
@@ -615,7 +628,8 @@ onMounted(async () => {
             <div>
               <dt>Next step</dt>
               <dd>
-                <template v-if="step === 'request'">Write the description in Setup — the job becomes Ready when it's saved.</template>
+                <template v-if="draftStep">{{ draftStep.line }}</template>
+                <template v-else-if="step === 'request'">Write the description in Setup — the job becomes Ready when it's saved.</template>
                 <template v-else-if="step === 'job'">Publish a listing in Setup, step 3 Channels.</template>
                 <template v-else-if="step === 'publish'">Candidates will appear under Candidates.</template>
                 <template v-else-if="step === 'applications'">Move candidates under Candidates through screening and interview to an offer.</template>
@@ -711,6 +725,7 @@ onMounted(async () => {
 .status-picker { border: 1px solid var(--line); background: #fff; padding: 7px 10px; font-size: 12px; color: var(--ink); max-width: 100%; }
 .filled-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #eef3f8; font-size: 12px; }
 .pending-back { margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #fbf3e2; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.draft-step { margin: 16px 24px 0; padding: 10px 14px; border-radius: 9px; background: #eef3f8; font-size: 12px; }
 .detail-grid dt { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
 .detail-grid dd { margin: 0; font-size: 12px; line-height: 1.6; }
 @media (max-width: 560px) { .detail-grid { grid-template-columns: 1fr; } }

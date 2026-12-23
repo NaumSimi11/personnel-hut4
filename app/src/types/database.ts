@@ -1291,6 +1291,7 @@ export type Database = {
           hr_notification_email: string | null
           id: string
           it_notification_email: string | null
+          marketing_notification_email: string | null
           kind: string
           leave_carry_over_until: string
           leave_entitlement_days: number
@@ -1321,6 +1322,7 @@ export type Database = {
           hr_notification_email?: string | null
           id?: string
           it_notification_email?: string | null
+          marketing_notification_email?: string | null
           kind?: string
           leave_carry_over_until?: string
           leave_entitlement_days?: number
@@ -1351,6 +1353,7 @@ export type Database = {
           hr_notification_email?: string | null
           id?: string
           it_notification_email?: string | null
+          marketing_notification_email?: string | null
           kind?: string
           leave_carry_over_until?: string
           leave_entitlement_days?: number

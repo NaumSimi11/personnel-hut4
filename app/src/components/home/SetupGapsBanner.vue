@@ -7,8 +7,8 @@ import { gapLines, type SetupGaps } from '@/lib/setupGaps'
 /**
  * What is missing for the app to work (plan 073): the IT person and the
  * General Administrator the viewer's live companies still lack, with what
- * breaks without them — only where work reaches nobody. A missing inbox is
- * noted under the inbox in the company's Settings instead.
+ * breaks without them — only where work reaches nobody; and, since 16 Dec,
+ * where HR or Marketing emails reach nobody (no owner and no inbox).
  * For platform admins (every company) and Company HR (their own); nobody
  * else asks. Not dismissible — it goes when the gap does. Admins get a link
  * to each company's Settings, where the owners are set; HR is told

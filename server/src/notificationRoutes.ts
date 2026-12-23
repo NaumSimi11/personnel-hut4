@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { env } from './env.js'
 import { identityFromToken, serviceDb } from './supabaseAdmin.js'
-import { emailGroups, renderNotificationEmail } from './notificationEmails.js'
+import { emailGroups, renderNotificationEmail, rowOutcomes } from './notificationEmails.js'
 import { deliverCandidateEmails, runHiringClocks } from './candidateEmails.js'
 import { runEquipmentCheckClocks } from './equipmentClocks.js'
 
@@ -45,42 +45,52 @@ export async function deliverPending(): Promise<{ sent: number; failed: number; 
   const list = (rows ?? []) as Row[]
   const result = { sent: 0, failed: 0, skipped: 0, pending: 0 }
   // The same message to the same address goes once (2 Dec): a shared HR mailbox got one copy per person.
-  for (const group of emailGroups(list)) {
-    const n = group.first
-    const ids = group.rows.map((r) => r.id)
-    if (!n.email_to) {
-      await db.from('notifications').update({ email_status: 'skipped', email_error: 'no address' }).in('id', ids)
-      result.skipped += 1
-      continue
+  // Every address of a row's list gets it (16 Dec: an inbox is several people).
+  const groups = emailGroups(list)
+  if (groups.length > 0 && (!key || !from)) {
+    // Not configured: the rows wait (they show in the app meanwhile) — nothing is lost, and
+    // once the keys exist the next kick sends the backlog.
+    result.pending += groups.length
+  }
+  const failures = new Map<(typeof groups)[number], string>()
+  if (key && from) {
+    for (const group of groups) {
+      const message = renderNotificationEmail(group.first, base)
+      try {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': `notification-${group.first.id}-${group.address}` },
+          body: JSON.stringify({ from, to: [group.address], subject: message.subject, html: message.html }),
+          signal: AbortSignal.timeout(10_000),
+        })
+        if (!response.ok) throw new Error(`Resend responded ${response.status}`)
+        result.sent += 1
+      } catch (e) {
+        const error_ = e instanceof Error ? e.message : String(e)
+        console.warn(`[notifications] ${group.first.kind} ${group.first.id} not delivered to one address:`, error_)
+        failures.set(group, error_)
+      }
     }
-    if (!key || !from) {
-      // Not configured: the rows wait (they show in the app meanwhile) — nothing is lost, and
-      // once the keys exist the next kick sends the backlog.
-      result.pending += 1
-      continue
-    }
-    const message = renderNotificationEmail(n, base)
-    try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': `notification-${n.id}` },
-        body: JSON.stringify({ from, to: [n.email_to], subject: message.subject, html: message.html }),
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (!response.ok) throw new Error(`Resend responded ${response.status}`)
-      await db.from('notifications').update({ email_status: 'sent', email_sent_at: new Date().toISOString(), email_attempts: n.email_attempts + 1, email_error: null }).in('id', ids)
-      result.sent += 1
-    } catch (e) {
-      const attempts = n.email_attempts + 1
-      const message_ = e instanceof Error ? e.message : String(e)
-      console.warn(`[notifications] ${n.kind} ${n.id} not delivered (attempt ${attempts}):`, message_)
-      await db
-        .from('notifications')
-        .update({ email_status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', email_attempts: attempts, email_error: message_ })
-        .in('id', ids)
-      if (attempts >= MAX_ATTEMPTS) result.failed += 1
-      else result.pending += 1
-    }
+  }
+  const outcome = rowOutcomes(list, groups, failures)
+  if (outcome.noAddress.length) {
+    await db.from('notifications').update({ email_status: 'skipped', email_error: 'no address' }).in('id', outcome.noAddress)
+    result.skipped += outcome.noAddress.length
+  }
+  if (!key || !from) return result
+  const sentAt = new Date().toISOString()
+  for (const row of list.filter((r) => outcome.sent.includes(r.id))) {
+    await db.from('notifications').update({ email_status: 'sent', email_sent_at: sentAt, email_attempts: row.email_attempts + 1, email_error: null }).eq('id', row.id)
+  }
+  for (const f of outcome.failed) {
+    const row = list.find((r) => r.id === f.id)
+    const attempts = (row?.email_attempts ?? 0) + 1
+    await db
+      .from('notifications')
+      .update({ email_status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', email_attempts: attempts, email_error: f.error })
+      .eq('id', f.id)
+    if (attempts >= MAX_ATTEMPTS) result.failed += 1
+    else result.pending += 1
   }
   return result
 }
